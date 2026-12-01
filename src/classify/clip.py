@@ -19,17 +19,21 @@ from src.flash.color import Box
 
 
 def square_crop(frame: np.ndarray, box: Box, pad: float) -> np.ndarray:
-    """Square crop centred on the box, grown by `pad` per side; parts outside the frame are black."""
+    """The vehicle box grown by `pad` per side, letterboxed to a square with neutral grey.
+
+    Only pixels near the box are used: filling the square with real image would pull a
+    neighbouring vehicle (e.g. the ambulance next to an ordinary car) into the car's crop.
+    """
     x0, y0, x1, y1 = box
-    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-    side = max(x1 - x0, y1 - y0) * (1 + 2 * pad)
-    sx0, sy0 = int(round(cx - side / 2)), int(round(cy - side / 2))
-    s = max(1, int(round(side)))
-    out = np.zeros((s, s, 3), dtype=frame.dtype)
+    px, py = int(round((x1 - x0) * pad)), int(round((y1 - y0) * pad))
     fh, fw = frame.shape[:2]
-    ax0, ay0, ax1, ay1 = max(sx0, 0), max(sy0, 0), min(sx0 + s, fw), min(sy0 + s, fh)
-    if ax1 > ax0 and ay1 > ay0:
-        out[ay0 - sy0 : ay1 - sy0, ax0 - sx0 : ax1 - sx0] = frame[ay0:ay1, ax0:ax1]
+    ax0, ay0, ax1, ay1 = max(x0 - px, 0), max(y0 - py, 0), min(x1 + px, fw), min(y1 + py, fh)
+    crop = frame[ay0:max(ay1, ay0 + 1), ax0:max(ax1, ax0 + 1)]
+    h, w = crop.shape[:2]
+    s = max(h, w)
+    out = np.full((s, s, 3), 114, dtype=frame.dtype)
+    oy, ox = (s - h) // 2, (s - w) // 2
+    out[oy : oy + h, ox : ox + w] = crop
     return out
 
 

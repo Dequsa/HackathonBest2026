@@ -3,12 +3,16 @@
 Engine: RapidOCR (PaddleOCR PP-OCR det + rec, ONNX) on OpenVINO. A match is extra positive
 evidence for "emergency vehicle"; no match says nothing (text is often too small or blurred).
 Matching is fuzzy and accent-free so OCR slips like "P0LICE" or "STRAŻ" -> "STRAZ" still count.
+
+Models are local files in ocr.model_dir (scripts/fetch_ocr_models.py, pinned + SHA-256 checked);
+nothing is downloaded at run time. The rec model carries its character list inside the ONNX file.
 """
 
 from __future__ import annotations
 
 import unicodedata
 from collections.abc import Iterable, Sequence
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -17,6 +21,22 @@ from src.config import OcrConfig
 from src.flash.color import Box
 
 _CONFUSIONS = str.maketrans({"0": "O", "1": "I", "5": "S"})
+
+# RapidOCR v3.10.0 model files (Apache-2.0 PaddleOCR models converted to ONNX by RapidAI).
+_BASE = "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx"
+MODEL_FILES: dict[str, tuple[str, str]] = {  # stage -> (url, sha256)
+    "det": (f"{_BASE}/PP-OCRv6/det/PP-OCRv6_det_small.onnx",
+            "090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f"),
+    "rec": (f"{_BASE}/PP-OCRv6/rec/PP-OCRv6_rec_small.onnx",
+            "6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884"),
+    # Unused (use_cls is off) but RapidOCR loads it at start, so it must be local too.
+    "cls": (f"{_BASE}/PP-OCRv4/cls/ch_ppocr_mobile_v2.0_cls_mobile.onnx",
+            "e47acedf663230f8863ff1ab0e64dd2d82b838fceb5957146dab185a89d6215c"),
+}
+
+
+def model_paths(model_dir: str | Path) -> dict[str, Path]:
+    return {stage: Path(model_dir) / Path(url).name for stage, (url, _) in MODEL_FILES.items()}
 
 
 def normalize(text: str) -> str:
@@ -86,9 +106,15 @@ class TextReader:
         except ImportError as e:  # pragma: no cover - depends on the optional extra
             raise RuntimeError("ocr.enabled needs the OCR extra: uv sync --extra ocr") from e
         self.cfg = cfg
+        paths = model_paths(cfg.model_dir)
+        missing = [str(p) for p in paths.values() if not p.is_file()]
+        if missing:  # never fall back to RapidOCR's own download at run time
+            raise RuntimeError(f"OCR models missing ({', '.join(missing)}): uv run python scripts/fetch_ocr_models.py")
         ov = EngineType.OPENVINO
         self.engine = RapidOCR(params={
             "Det.engine_type": ov, "Cls.engine_type": ov, "Rec.engine_type": ov,
+            "Det.model_path": str(paths["det"]), "Rec.model_path": str(paths["rec"]),
+            "Cls.model_path": str(paths["cls"]),
             "Global.use_cls": False, "Global.log_level": "error",
             "Det.limit_type": "max", "Det.limit_side_len": cfg.det_side_len,
         })

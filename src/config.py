@@ -124,6 +124,9 @@ class ClassifierConfig:
     high: float = 0.5  # p >= high: emergency vehicle -> blue or red flashing alerts
     low: float = 0.2  # p < low: not an emergency vehicle -> no alert
     mid_min_flash_conf: float = 0.7  # low <= p < high: blue only, and flash confidence at least this
+    mid_alerts: bool = False  # alert at all for low <= p < high (on real clips: mostly false alarms)
+    unknown_alerts: bool = False  # alert for unclassified vehicles (too small) on blue flashing
+    neighbour_gap: float = 0.5  # drop non-high alerts this close (x width) to a 'high' one (0 = off)
     interval_frames: int = 10  # re-classify a suspect track every N frames
     ema: float = 0.5  # weight of the newest p in the per-track running average
     suspect_swing_frac: float = 0.5  # classify a track once its light swing >= this * flash.min_swing
@@ -132,7 +135,7 @@ class ClassifierConfig:
     model_dir: str = "models/clip_b32"  # image_encoder.xml + text_embeds.npy + labels.json
     device: str = "CPU"
     crop_pad: float = 0.1  # grow the vehicle box by this fraction per side before cropping
-    min_box_px: int = 40  # shorter box side below this -> too small to classify (None)
+    min_box_px: int = 24  # shorter box side below this -> too small to classify (None)
     emergency_prompts: tuple[str, ...] = (
         "a photo of an ambulance",
         "a photo of a police car",
@@ -150,6 +153,7 @@ class OcrConfig:
     """Optional lettering check (src/classify/ocr.py): a service word on the vehicle -> emergency."""
 
     enabled: bool = False
+    model_dir: str = "models/ocr"  # local PP-OCR ONNX files (scripts/fetch_ocr_models.py)
     det_side_len: int = 640  # longest side of the crop fed to the text detector
     min_box_px: int = 80  # shorter vehicle-box side below this -> text unreadable, skip
     min_text_score: float = 0.6  # drop OCR lines recognised with lower confidence

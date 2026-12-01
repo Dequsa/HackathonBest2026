@@ -81,7 +81,7 @@ Cost levers if needed: longer `interval_frames` once a track's tier is stable, s
   away vehicles are not gated and far away red-only (US) lights are not accepted.
 - Cost on the i5 CPU: CLIP ~40 ms per crop, OCR ~20-170 ms per read; NPU/GPU on the presentation
   laptop not measured.
-- Only the dev runner is wired; the DL Streamer runner (`dls.py`, `gva_callback.py`) is not.
+- Both runners use it: the DL Streamer callback runs the same tracker, classifier decision and siren as the dev runner (not yet run on the Intel laptop).
 - `uv.lock` was written by uv 0.13 (lock format 5): if `uv sync` complains, run `uv self update`.
 - rapidocr depends on `opencv-python-headless`, which would replace cv2 with a build without GUI
   (debug viewer windows). `pyproject.toml` overrides it away (`[tool.uv] override-dependencies`).

@@ -22,18 +22,18 @@ def build_pipeline(video: Path, out_dir: Path, config: Path, fps: float) -> str:
     cfg = load_config(config)
     d = cfg.detector
     out_video = out_dir / f"{video.stem}_annotated.mp4"
-    kwarg = json.dumps({"config": str(config), "jsonl": str(out_dir / f"{video.stem}.jsonl"), "fps": fps})
+    kwarg = json.dumps({"config": str(config), "jsonl": str(out_dir / f"{video.stem}.jsonl"), "fps": fps,
+                        "video": str(video)})
+    # No gvatrack / gvawatermark: the callback tracks and draws with the dev runner's code.
     return " ! ".join([
         f"filesrc location={shlex.quote(str(video))}",
         "decodebin3",
         f"gvadetect model={d.model_xml} device={d.device} inference-interval={d.inference_interval} "
         f"threshold={d.conf_threshold}",
-        "gvatrack tracking-type=short-term-imageless",
         "videoconvert",
         "video/x-raw,format=BGRx",
         f"gvapython module={CALLBACK} class=EmergencyCallback kwarg={shlex.quote(kwarg)}",
         "gvafpscounter",
-        "gvawatermark",
         "videoconvert",
         "vah264enc",
         "h264parse",

@@ -18,7 +18,11 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root, for `src.*`
+try:  # repo root, for `src.*`; gvapython executes this file without defining __file__
+    _ROOT = Path(__file__).resolve().parents[2]
+except NameError:
+    _ROOT = Path.cwd()  # dls.py runs gst-launch from the repo root
+sys.path.insert(0, str(_ROOT))
 
 import cv2  # noqa: E402
 

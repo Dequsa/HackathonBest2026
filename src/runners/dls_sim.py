@@ -64,7 +64,7 @@ class _Frame:
         return self._regions
 
     @contextmanager
-    def data(self):
+    def data(self, flag: object = None):  # flag: Gst.MapFlags in the real binding (ignored here)
         yield self._img
 
 

@@ -20,7 +20,11 @@ def main() -> None:
     from ultralytics import YOLO
 
     exported = Path(YOLO(a.weights).export(format="openvino", imgsz=a.imgsz, int8=not a.fp, half=a.fp))
-    dest = Path("models") / exported.name
+    name = exported.name
+    if a.imgsz != 640:  # e.g. yolo11n_960_int8_openvino_model; don't overwrite the committed 640 IR
+        stem = Path(a.weights).stem
+        name = name.replace(stem, f"{stem}_{a.imgsz}", 1)
+    dest = Path("models") / name
     if dest.exists():
         shutil.rmtree(dest)
     shutil.move(str(exported), dest)

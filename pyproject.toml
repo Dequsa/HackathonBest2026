@@ -12,11 +12,18 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Only needed once to export/quantise the YOLO model to OpenVINO IR.
-export = ["ultralytics", "nncf"]
+# Only needed once to export models to OpenVINO IR (YOLO: ultralytics+nncf, CLIP: transformers).
+export = ["ultralytics", "nncf", "transformers"]
+# Optional OCR of vehicle lettering (POLICE, AMBULANCE, ...) on OpenVINO, see src/classify/ocr.py.
+ocr = ["rapidocr>=3.10.0"]
 
 [dependency-groups]
 dev = ["pytest"]
+
+[tool.uv]
+# rapidocr pulls opencv-python-headless, which would replace cv2 with a build without GUI
+# (breaks the debug viewer's windows). opencv-python already provides everything it needs.
+override-dependencies = ["opencv-python-headless; sys_platform == 'never'"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

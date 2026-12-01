@@ -21,6 +21,7 @@ from src.config import Config
 from src.flash import FlashState, FrameResult, analyze_frame, prune
 from src.flash.color import Box
 from src.output import annotate
+from src.scenecut import SceneCut
 from src.tracking import IouTracker
 
 
@@ -35,6 +36,8 @@ class EmergencyPipeline:
         ffmpeg for the siren (dev runner); with neither, no siren."""
         self.cfg, self.fps = cfg, fps
         self.tracker = IouTracker(cfg.tracker, frame_size=frame_size)  # keeps predicted boxes in frame
+        self.cuts = SceneCut(cfg.tracker)  # hard cuts in edited videos -> fresh track IDs
+        self._cut_pending = False
         self.state = FlashState()
         self.decider = None
         if cfg.classifier.enabled:  # flash x CLIP "is it an emergency vehicle?" (src/classify/decision.py)
@@ -62,10 +65,13 @@ class EmergencyPipeline:
                      skipped this frame (the Kalman tracker predicts the boxes instead).
         tracked:     (boxes, track_ids) from an external tracker (gvatrack); skips ours.
         """
+        if tracked is None:
+            self._cut_pending |= self.cuts.step(frame)  # held until the detector's next run
         if tracked is not None:
             boxes, ids = list(tracked[0]), list(tracked[1])
         elif detections is not None:
-            boxes, ids = self.tracker.update(list(detections))
+            boxes, ids = self.tracker.update(list(detections), cut=self._cut_pending)
+            self._cut_pending = False
         else:
             boxes, ids = self.tracker.predict()
 

@@ -22,6 +22,12 @@ tracker:
   reassoc_dist: 0.5        # re-match a lost vehicle whose centre is within 0.5 x its box size
   kalman_pos_std: 0.05     # position noise as a fraction of box size
   kalman_vel_std: 0.00625  # velocity noise per frame as a fraction of box size
+  # Hard cuts in edited videos: without this, a vehicle in the new shot can inherit the ID (flash
+  # history + CLIP score) of an emergency vehicle from the old shot. On a cut, if no track still
+  # overlaps a detection, all tracks are dropped. src/scenecut.py
+  cut_max_response: 0.1       # frames line up worse than this = cut (0 = off)
+  cut_prev_min_response: 0.3  # ... and the frame pair before lined up at least this well
+  cut_width: 160              # frames are compared at this width (px)
 
 flash:
   # Roof band: top fraction of the vehicle box, optionally extended above it

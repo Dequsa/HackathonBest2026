@@ -110,3 +110,29 @@ def test_reappearing_off_prediction_is_rematched_by_centre_distance() -> None:
     assert back == ids
     _, other = IouTracker(replace(cfg, reassoc_dist=0.0)).update([tall])
     assert other  # sanity: tracker without the 2nd pass still works
+
+
+FAR = (500, 300, 600, 380)  # no overlap with CAR, well beyond the re-association gate
+
+
+def test_cut_drops_tracks_and_new_shot_gets_new_ids() -> None:
+    tr = IouTracker(TrackerConfig(cut_max_response=0.1))
+    old = confirm(tr, CAR, 5)
+    boxes, ids = tr.update([FAR], cut=True)
+    assert boxes == [FAR]
+    assert len(ids) == 1 and ids != old  # new ID, and the old track is gone (not coasting)
+
+
+def test_cut_with_overlapping_detection_keeps_the_id() -> None:
+    tr = IouTracker(TrackerConfig(cut_max_response=0.1))
+    old = confirm(tr, CAR, 5)
+    _, ids = tr.update([moved(CAR, 2)], cut=True)
+    assert ids == old
+
+
+def test_no_cut_flag_keeps_old_behaviour() -> None:
+    tr = IouTracker(TrackerConfig())
+    old = confirm(tr, CAR, 5)
+    _, ids = tr.update([FAR])
+    assert set(old) <= set(ids)  # old track still reported (coasting), far box is a new track
+    assert len(ids) == 2

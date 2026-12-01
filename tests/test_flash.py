@@ -195,6 +195,7 @@ def test_lights_on_the_nearer_vehicle_stay_with_it(cfg: FlashConfig) -> None:
     from dataclasses import replace
 
     frames = two_vehicle_frames((134, 142))  # on NEAR's roof, also inside FAR's box
+    cfg = replace(cfg, roof_band_frac=0.35)  # a band deep enough for FAR's to reach these rows
     assert flagged(frames, cfg) == {1}
     assert 2 in flagged(frames, replace(cfg, exclusive_ownership=False))
 
@@ -223,7 +224,9 @@ def grille_frames(core: tuple[int, int, int], halo: bool, static_blue: bool = Fa
 
 
 def test_blown_out_grille_lights_with_blue_halo_are_detected(cfg: FlashConfig) -> None:
-    last = run(grille_frames(WHITE, halo=True), cfg)[-1]
+    from dataclasses import replace
+
+    last = run(grille_frames(WHITE, halo=True), replace(cfg, bright_region="box"))[-1]
     assert last.emergency_active
     assert "bright" in last.vehicles[0].source
 
@@ -260,10 +263,15 @@ def test_bright_check_is_skipped_in_daylight(cfg: FlashConfig) -> None:
     assert not results[-1].emergency_active  # grille lights: outside the roof band, no bright check
 
 
+def test_default_bright_region_ignores_lights_low_on_the_vehicle(cfg: FlashConfig) -> None:
+    results = run(grille_frames(WHITE, halo=True), cfg)  # headlight height: below the roof band
+    assert not any(r.emergency_active for r in results)
+
+
 def test_bright_check_can_be_switched_off(cfg: FlashConfig) -> None:
     from dataclasses import replace
 
-    results = run(grille_frames(WHITE, halo=True), replace(cfg, bright_check=False))
+    results = run(grille_frames(WHITE, halo=True), replace(cfg, bright_check=False, bright_region="box"))
     assert not results[-1].emergency_active  # grille lights are outside the roof band
 
 

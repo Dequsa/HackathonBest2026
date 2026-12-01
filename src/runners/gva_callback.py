@@ -45,27 +45,29 @@ class EmergencyCallback:
         self.size = (0, 0)
         self.siren_heard = False
 
+    def _start(self, width: int, height: int) -> EmergencyPipeline:
+        self.size = (width, height)
+        if self.live_audio:
+            from src.audio.live import BOARD
+
+            pipe = EmergencyPipeline(self.cfg, self.fps, self.size, siren=BOARD)
+        else:
+            pipe = EmergencyPipeline(self.cfg, self.fps, self.size, self.video)
+        print(pipe.siren_status, file=sys.stderr, flush=True)
+        return pipe
+
     def process_frame(self, frame) -> bool:  # frame: gstgva.VideoFrame
-        if self.pipe is None:
-            info = frame.video_info()
-            self.size = (info.width, info.height)
-            if self.live_audio:
-                from src.audio.live import BOARD
-
-                self.pipe = EmergencyPipeline(self.cfg, self.fps, self.size, siren=BOARD)
-            else:
-                self.pipe = EmergencyPipeline(self.cfg, self.fps, self.size, self.video)
-            print(self.pipe.siren_status, file=sys.stderr, flush=True)
-
         boxes, ids = [], []
         for roi in frame.regions():
             if roi.label() not in VEHICLE_LABELS:
                 continue
             r = roi.rect()  # original-frame pixels
             boxes.append((int(r.x), int(r.y), int(r.x + r.w), int(r.y + r.h)))
-            ids.append(roi.object_id())
+            ids.append(roi.object_id() if self.use_gvatrack else None)
 
         with frame.data() as data:  # writable BGRx view of the original frame
+            if self.pipe is None:  # frame size from the pixels themselves
+                self.pipe = self._start(data.shape[1], data.shape[0])
             bgr = cv2.cvtColor(data, cv2.COLOR_BGRA2BGR)
             if self.use_gvatrack:
                 keep = [i for i, t in enumerate(ids) if t is not None]
@@ -89,3 +91,9 @@ class EmergencyCallback:
         # In a streaming pipeline, steady-state callback rate == end-to-end throughput.
         self.pipeline_fps = self.meter.tick()
         return True
+
+    def close(self) -> None:
+        """Flush outputs and stop the audio decoder (if any). Safe to call twice."""
+        self.writer.close()
+        if self.pipe is not None:
+            self.pipe.close()

@@ -194,7 +194,7 @@ pojazdów, `red_for_emergency: false`, `ocr.enabled: false`.
    (tylko niebieskie), więc dalekie czerwone światła (USA) nie dają alarmu.
 4. Kalman przy częściowym zasłonięciu: przewidziana ramka zostaje za pojazdem; po wyjściu zza
    przeszkody YOLO może dać dwie ramki i nowe ID przejmuje pojazd (~11 klatek bez alarmu w teście).
-5. Runner DL Streamera (`dls.py`, `gva_callback.py`) nie ma CLIP/OCR (używa `gvatrack`, nie Kalmana).
+5. Runner DL Streamera (`dls.py`, `gva_callback.py`) używa tego samego trackera Kalmana, CLIP/OCR i syreny co runner dev; nie był jeszcze uruchomiony na laptopie z Intelem.
 6. OCR wymaga grupy `ocr`; rapidocr ciągnie `opencv-python-headless`, które psuje okna OpenCV:
    `pyproject.toml` je blokuje (`[tool.uv] override-dependencies`).
 

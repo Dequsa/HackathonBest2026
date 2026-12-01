@@ -72,6 +72,9 @@ def emergency_color_mask(roi_bgr: np.ndarray, cfg: FlashConfig, red: bool | None
     if use_red:
         hue_ok |= _hue_range(h, cfg.red_hue_low) | _hue_range(h, cfg.red_hue_high)
     lit = hue_ok & (s >= cfg.sat_min) & (v >= cfg.val_min)
+    if cfg.blue_contrast_min > 0 and lit.any():
+        # Lights are spots brighter than what's around them; blue/red body paint is a large flat area.
+        lit &= _spot_contrast(v, cfg.bright_spot_frac) >= cfg.blue_contrast_min
 
     b = roi_bgr[..., 0].astype(np.int16)
     rg_max = np.maximum(roi_bgr[..., 1], roi_bgr[..., 2]).astype(np.int16)

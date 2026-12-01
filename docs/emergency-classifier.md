@@ -71,7 +71,7 @@ Cost levers if needed: longer `interval_frames` once a track's tier is stable, s
   away vehicles are not gated and far away red-only (US) lights are not accepted.
 - Cost on the i5 CPU: CLIP ~40 ms per crop; NPU/GPU on the presentation
   laptop not measured.
-- Both runners use it through `src/pipeline.py` (dev runner and DL Streamer `gvapython`).
+- Both runners use it through `src/pipeline.py`: the DL Streamer `gvapython` callback runs the same tracker, classifier decision and siren as the dev runner (tested in Docker under emulation; not yet on the Intel laptop's GPU/NPU).
 - `uv.lock` was written by uv 0.13 (lock format 5): if `uv sync` complains, run `uv self update`.
 
 ## Checklist

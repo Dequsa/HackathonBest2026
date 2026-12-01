@@ -1,0 +1,14 @@
+.git
+.venv
+.idea
+.vscode
+.pytest_cache
+**/__pycache__
+clips
+out*
+models/**/*.tflite
+# only the models the pipeline uses (local experiments stay out of the image)
+models/*
+!models/yolo11n_int8_openvino_model
+!models/clip_b32
+!models/yamnet

@@ -16,6 +16,7 @@ the Intel GPU; this callback runs, per frame, on the CPU:
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 try:  # repo root, for `src.*`; gvapython executes this file without defining __file__
@@ -35,10 +36,19 @@ from src.tracking import IouTracker  # noqa: E402
 VEHICLE_LABELS = {"car", "bus", "truck"}
 
 
+def _apply_overrides(cfg, overrides: dict):
+    """{"section.key": value} on top of config.yaml, e.g. {"classifier.device": "NPU"} from
+    the runner's --clip-device: lets src/runners/dls.py split the models across devices."""
+    for key, value in overrides.items():
+        section, name = key.split(".", 1)
+        cfg = replace(cfg, **{section: replace(getattr(cfg, section), **{name: value})})
+    return cfg
+
+
 class EmergencyCallback:
     def __init__(self, config: str = "config.yaml", jsonl: str = "out/out.jsonl", fps: float = 30.0,
-                 video: str = "", tracker: str = "gvatrack") -> None:
-        self.cfg = load_config(config)
+                 video: str = "", tracker: str = "gvatrack", overrides: dict | None = None) -> None:
+        self.cfg = _apply_overrides(load_config(config), overrides or {})
         self.fps = float(fps)
         self.state = FlashState()
         self.writer = JsonlWriter(jsonl)

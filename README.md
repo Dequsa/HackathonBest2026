@@ -39,13 +39,22 @@ uv run python scripts/play.py --list           # list the clips
 Add `--seed N` to get the same pick again; anything after `--` goes to the runner (e.g. `-- --start 5`).
 Debug viewer keys: space play/pause, `.` step, click a vehicle, `d b m w l` layers, `r` reload `config.yaml`, `q` quit.
 
-## Intel box (Ubuntu + DL Streamer)
+## Intel box (Ubuntu + DL Streamer, Docker)
+
+One command builds the image, runs every clip in `clips/`, prints a summary and plays each
+annotated video (`mpv` / `ffplay` / `vlc` on the host):
 
 ```bash
-python -c "import openvino as ov; print(ov.Core().available_devices)"
-python -m src.runners.dls clips/input.mp4 --out out/ --print   # show the gst-launch pipeline
-python -m src.runners.dls clips/input.mp4 --out out/
+./run_on_intel.sh                       # devices split: decode/YOLO/encode iGPU, CLIP NPU, siren CPU
+./run_on_intel.sh --devices cpu         # presets: split | gpu | cpu | config (= config.yaml)
+./run_on_intel.sh --clip-device GPU clips/pos_uk*.mp4   # override one stage, chosen clips
+./run_on_intel.sh --play end            # play after all clips; --play none: no playback
+./run.sh clips/input.mp4 --print        # one clip; --print shows the gst-launch pipeline
 ```
+
+Per-stage flags of `src/runners/dls.py` (all pass through both scripts): `--decode va|cpu|auto`,
+`--detect-device`, `--clip-device`, `--siren-device`, `--encoder vah264enc|sw`, `--nireq`, `--preproc`.
+Flash logic, tracker and JSON always run on the CPU in the gvapython callback.
 
 ## Layout
 

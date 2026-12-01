@@ -1,9 +1,21 @@
 """DL Streamer runner (Intel Ubuntu box only).
 
     python -m src.runners.dls clips/input.mp4 --out out/ [--print] [--tracker ours|gvatrack] [--watermark]
+    python -m src.runners.dls clips/input.mp4 --devices split            # default: see below
+    python -m src.runners.dls clips/input.mp4 --detect-device NPU --clip-device GPU
 
-GPU: decode (decodebin3 / VA-API), YOLO (gvadetect), encode (vah264enc). CPU: the gvapython
-callback (src/runners/gva_callback.py) with the same decision logic as the dev runner.
+Work is split across the Intel laptop's devices (each stage can be overridden):
+
+    stage                     flag              --devices split   cpu     gpu
+    decode (H.264 -> frames)  --decode          va (iGPU)         cpu     va
+    YOLO vehicle detector     --detect-device   GPU               CPU     GPU
+    CLIP emergency classifier --clip-device     NPU               CPU     GPU
+    YAMNet siren (audio)      --siren-device    CPU               CPU     CPU
+    encode (annotated MP4)    --encoder         vah264enc (iGPU)  sw      vah264enc
+    flash logic, tracker, JSON                  CPU (gvapython callback, always)
+
+"config" = keep what config.yaml says. Flash logic and the tracker are small numpy code and stay
+on the CPU in the gvapython callback (src/runners/gva_callback.py), same logic as the dev runner.
 """
 
 from __future__ import annotations
@@ -20,32 +32,61 @@ from src.config import load_config
 
 CALLBACK = Path(__file__).with_name("gva_callback.py")
 
+# --devices presets: (decode, detect, clip, siren, encoder)
+PRESETS = {
+    "split": ("va", "GPU", "NPU", "CPU", "vah264enc"),
+    "gpu": ("va", "GPU", "GPU", "CPU", "vah264enc"),
+    "cpu": ("cpu", "CPU", "CPU", "CPU", "sw"),
+    "config": ("auto", None, None, None, "vah264enc"),
+}
+SW_ENCODER = "openh264enc"  # software H.264 encoder shipped with the DL Streamer image
+
+
+def _decode(mode: str) -> tuple[list[str], list[str]]:
+    """(elements before gvadetect, elements between gvadetect and the Python callback)."""
+    to_bgrx = "video/x-raw,format=BGRx"
+    if mode == "va":  # iGPU decoder; gvadetect reads the VA surfaces, vapostproc copies to system memory
+        return ["parsebin", "vah264dec"], ["vapostproc", to_bgrx]
+    if mode == "cpu":
+        return ["parsebin", "avdec_h264"], ["videoconvert", to_bgrx]
+    return ["decodebin3"], ["videoconvert", to_bgrx]  # auto: let GStreamer pick the decoder
+
 
 def build_pipeline(video: Path, out_dir: Path, config: Path, fps: float,
-                   tracker: str = "ours", watermark: bool = False, device: str | None = None) -> str:
+                   tracker: str = "ours", watermark: bool = False, device: str | None = None,
+                   decode: str = "auto", clip_device: str | None = None, siren_device: str | None = None,
+                   encoder: str = "vah264enc", nireq: int = 0, preproc: str = "") -> str:
     """tracker="ours": our Kalman tracker in the callback (gvadetect must run every frame,
     since the callback can't tell skipped frames from frames without vehicles).
     tracker="gvatrack": Intel's tracker, honours detector.inference_interval.
-    watermark: also draw every gvadetect box (debug); the callback draws the alerts itself."""
+    watermark: also draw every gvadetect box (debug); the callback draws the alerts itself.
+    device / clip_device / siren_device: None keeps config.yaml's device for that model."""
     cfg = load_config(config)
     d = cfg.detector
     interval = 1 if tracker == "ours" else d.inference_interval
     out_video = out_dir / f"{video.stem}_annotated.mp4"
+    overrides = {k: v for k, v in (("classifier.device", clip_device), ("siren.device", siren_device)) if v}
     kwarg = json.dumps({"config": str(config), "jsonl": str(out_dir / f"{video.stem}.jsonl"), "fps": fps,
-                        "video": str(video), "tracker": tracker})
+                        "video": str(video), "tracker": tracker, "overrides": overrides})
+    detect = (f"gvadetect model={d.model_xml} device={device or d.device} inference-interval={interval} "
+              f"threshold={d.conf_threshold}")
+    if nireq > 0:
+        detect += f" nireq={nireq}"
+    if preproc:
+        detect += f" pre-process-backend={preproc}"
+    enc = SW_ENCODER if encoder == "sw" else encoder
+    pre, post = _decode(decode)
     return " ! ".join([
         f"filesrc location={shlex.quote(str(video))}",
-        "decodebin3",
-        f"gvadetect model={d.model_xml} device={device or d.device} inference-interval={interval} "
-        f"threshold={d.conf_threshold}",
+        *pre,
+        detect,
         *(["gvatrack tracking-type=short-term-imageless"] if tracker == "gvatrack" else []),
-        "videoconvert",
-        "video/x-raw,format=BGRx",
+        *post,
         f"gvapython module={CALLBACK} class=EmergencyCallback kwarg={shlex.quote(kwarg)}",
         "gvafpscounter",
         *(["gvawatermark"] if watermark else []),
         "videoconvert",
-        "vah264enc",
+        enc,
         "h264parse",
         "mp4mux",
         f"filesink location={shlex.quote(str(out_video))}",
@@ -53,7 +94,8 @@ def build_pipeline(video: Path, out_dir: Path, config: Path, fps: float,
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="Emergency vehicle detection (DL Streamer runner)")
+    p = argparse.ArgumentParser(description="Emergency vehicle detection (DL Streamer runner)",
+                                formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     p.add_argument("video", type=Path)
     p.add_argument("--out", type=Path, default=Path("out"))
     p.add_argument("--config", type=Path, default=Path("config.yaml"))
@@ -61,15 +103,34 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tracker", choices=("ours", "gvatrack"), default="ours",
                    help="ours = Kalman tracker in the callback (default, as the dev runner); gvatrack = Intel's")
     p.add_argument("--watermark", action="store_true", help="also draw every detection (gvawatermark)")
-    p.add_argument("--device", default=None, help="override detector.device for gvadetect (GPU/NPU/CPU)")
+    p.add_argument("--devices", choices=tuple(PRESETS), default="split",
+                   help="device preset for all stages (table above); single flags below override it")
+    p.add_argument("--decode", choices=("auto", "va", "cpu"), help="H.264 decoding: va = iGPU, cpu = software")
+    p.add_argument("--detect-device", "--device", dest="detect_device",
+                   help="YOLO (gvadetect): GPU / NPU / CPU / AUTO")
+    p.add_argument("--clip-device", help="CLIP classifier (OpenVINO in the callback): NPU / GPU / CPU")
+    p.add_argument("--siren-device", help="YAMNet siren model: CPU / GPU / NPU")
+    p.add_argument("--encoder", help="vah264enc (iGPU), sw (openh264enc) or any GStreamer H.264 encoder")
+    p.add_argument("--nireq", type=int, default=0, help="parallel inference requests in gvadetect (0 = default)")
+    p.add_argument("--preproc", default="", help="gvadetect pre-process-backend, e.g. va / va-surface-sharing / opencv")
     a = p.parse_args(argv)
+
+    decode, det, clip, siren, enc = PRESETS[a.devices]
+    decode = a.decode or decode
+    det = a.detect_device or det
+    clip = a.clip_device or clip
+    siren = a.siren_device or siren
+    enc = a.encoder or enc
 
     cap = cv2.VideoCapture(str(a.video))
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     cap.release()
 
     a.out.mkdir(parents=True, exist_ok=True)
-    pipeline = build_pipeline(a.video, a.out, a.config, fps, a.tracker, a.watermark, a.device)
+    pipeline = build_pipeline(a.video, a.out, a.config, fps, a.tracker, a.watermark, det,
+                              decode, clip, siren, enc, a.nireq, a.preproc)
+    print(f"devices: decode={decode} yolo={det or 'config'} clip={clip or 'config'} "
+          f"siren={siren or 'config'} encode={enc}", flush=True)
     if a.print:
         print(f"gst-launch-1.0 -e {pipeline}")
         return 0

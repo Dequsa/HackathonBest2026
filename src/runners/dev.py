@@ -46,7 +46,7 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
     print(siren_status)
     siren_frames = 0
 
-    tracker = IouTracker(cfg.tracker)
+    tracker = IouTracker(cfg.tracker, frame_size=(w, h))  # keeps predicted boxes inside the frame
     state = FlashState()
     decider = None
     if cfg.classifier.enabled:  # flash x CLIP "is it an emergency vehicle?" (src/classify/decision.py)

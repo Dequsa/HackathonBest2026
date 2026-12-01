@@ -49,6 +49,7 @@ class Viewer:
         self.fps = self.cap.get(cv2.CAP_PROP_FPS) or 30.0
         self.n_frames = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT))
         w, h = int(self.cap.get(3)), int(self.cap.get(4))
+        self.frame_wh = (w, h)
         self.scale = min(1280 / w, 720 / h)
         self.show = {"d": True, "b": True, "m": True, "w": False, "l": True}
         self.playing, self.fast = True, False
@@ -67,7 +68,8 @@ class Viewer:
         self.reset()
 
     def reset(self) -> None:
-        self.tracker, self.state, self.meter = IouTracker(self.cfg.tracker), FlashState(), FpsMeter()
+        self.tracker = IouTracker(self.cfg.tracker, frame_size=self.frame_wh)
+        self.state, self.meter = FlashState(), FpsMeter()
         self.dets: list[Detection] = []
         self.idx = int(self.cap.get(cv2.CAP_PROP_POS_FRAMES))
         self.warm_from = self.idx  # temporal stats need ~window_s after a seek/reset

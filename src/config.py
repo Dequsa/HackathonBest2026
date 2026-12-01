@@ -73,11 +73,59 @@ class OutputConfig:
 
 
 @dataclass(frozen=True)
+class ClassifierConfig:
+    """Zero-shot CLIP 'is this an emergency-services vehicle?' classifier (scripts/export_clip.py)."""
+
+    enabled: bool = False  # gate alerts on p_emergency (src/classify/decision.py)
+    red_for_emergency: bool = True  # also accept red flashing when p_emergency >= high
+    high: float = 0.5  # p >= high: emergency vehicle -> blue or red flashing alerts
+    low: float = 0.2  # p < low: not an emergency vehicle -> no alert
+    mid_min_flash_conf: float = 0.7  # low <= p < high: blue only, and flash confidence at least this
+    interval_frames: int = 10  # re-classify a suspect track every N frames
+    ema: float = 0.5  # weight of the newest p in the per-track running average
+    suspect_swing_frac: float = 0.5  # classify a track once its light swing >= this * flash.min_swing
+    show_scores: bool = True  # draw p_emergency next to classified vehicles
+    hf_model: str = "openai/clip-vit-base-patch32"  # only used by the export script
+    model_dir: str = "models/clip_b32"  # image_encoder.xml + text_embeds.npy + labels.json
+    device: str = "CPU"
+    crop_pad: float = 0.1  # grow the vehicle box by this fraction per side before cropping
+    min_box_px: int = 40  # shorter box side below this -> too small to classify (None)
+    emergency_prompts: tuple[str, ...] = (
+        "a photo of an ambulance",
+        "a photo of a police car",
+        "a photo of a fire truck",
+    )
+    other_prompts: tuple[str, ...] = (
+        "a photo of a car",
+        "a photo of a bus",
+        "a photo of a truck",
+    )
+
+
+@dataclass(frozen=True)
+class OcrConfig:
+    """Optional lettering check (src/classify/ocr.py): a service word on the vehicle -> emergency."""
+
+    enabled: bool = False
+    det_side_len: int = 640  # longest side of the crop fed to the text detector
+    min_box_px: int = 80  # shorter vehicle-box side below this -> text unreadable, skip
+    min_text_score: float = 0.6  # drop OCR lines recognised with lower confidence
+    interval_frames: int = 15  # re-read a flashing track every N frames until a word is found
+    max_attempts: int = 3  # give up on a track after this many reads without a word
+    max_per_frame: int = 1  # OCR calls per frame (round-robin over suspects)
+    try_mirrored: bool = True  # also read the horizontally flipped crop (AMBULANCE on bonnets)
+    boost: float = 0.9  # p_emergency becomes at least this once a word is found (sticky per track)
+    keywords: tuple[str, ...] = ("POLICE", "POLICJA", "AMBULANCE", "STRAZ", "FIRE")
+
+
+@dataclass(frozen=True)
 class Config:
     detector: DetectorConfig = field(default_factory=DetectorConfig)
     tracker: TrackerConfig = field(default_factory=TrackerConfig)
     flash: FlashConfig = field(default_factory=FlashConfig)
     output: OutputConfig = field(default_factory=OutputConfig)
+    classifier: ClassifierConfig = field(default_factory=ClassifierConfig)
+    ocr: OcrConfig = field(default_factory=OcrConfig)
 
 
 def _build(cls: type, raw: dict[str, Any] | None) -> Any:
@@ -100,4 +148,6 @@ def load_config(path: str | Path = "config.yaml") -> Config:
         tracker=_build(TrackerConfig, raw.get("tracker")),
         flash=_build(FlashConfig, raw.get("flash")),
         output=_build(OutputConfig, raw.get("output")),
+        classifier=_build(ClassifierConfig, raw.get("classifier")),
+        ocr=_build(OcrConfig, raw.get("ocr")),
     )

@@ -42,6 +42,11 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
     detector = YoloDetector(det_cfg)
     tracker = IouTracker(cfg.tracker)
     state = FlashState()
+    decider = None
+    if cfg.classifier.enabled:  # flash x CLIP "is it an emergency vehicle?" (src/classify/decision.py)
+        from src.classify.decision import EmergencyDecider
+
+        decider = EmergencyDecider(cfg, src_fps)
     meter = FpsMeter()
     fps: float | None = None
     first_alert: int | None = None
@@ -58,8 +63,11 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
             else:
                 boxes, ids = tracker.predict()
 
-            result = analyze_frame(frame, boxes, ids, state, src_fps, cfg.flash)
-            prune(state, cfg.tracker.max_missed_frames)
+            if decider is not None:
+                result = decider.step(frame, boxes, ids)
+            else:
+                result = analyze_frame(frame, boxes, ids, state, src_fps, cfg.flash)
+                prune(state, cfg.tracker.max_missed_frames)
 
             record = build_record(result)
             if validate:
@@ -70,6 +78,8 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
                 first_alert = idx if first_alert is None else first_alert
 
             annotate(frame, result, fps if cfg.output.fps_overlay else None, cfg.output.draw_all_tracks)
+            if decider is not None:
+                decider.draw(frame)
             writer.write(frame)
             fps = meter.tick()  # measured after encode -> whole pipeline
             idx += 1

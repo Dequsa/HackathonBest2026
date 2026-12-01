@@ -12,8 +12,11 @@ detector:
 tracker:
   iou_match: 0.3
   max_missed_frames: 45    # forget a track after this many frames without a detection (~1.5 s)
-  coast_frames: 30         # keep reporting a missed confirmed track this long (~1 s: tree / pole)
-  short_coast_frames: 6    # ... and an unconfirmed one this long (one-off boxes don't linger)
+  # A track the detector lost is reported (drawn, in JSON, analysed) only this long; then it's hidden
+  # but kept until max_missed_frames, so a vehicle that reappears keeps its ID, flash history and
+  # alert. Was 30 (~1 s): the predicted box then floated off over buildings and trees.
+  coast_frames: 3          # confirmed tracks (~0.1 s, bridges single missed detections)
+  short_coast_frames: 2    # unconfirmed tracks
   # Constant-velocity Kalman filter: while the detector misses a vehicle its box keeps moving
   # along the predicted path and keeps its ID (flash history + alert survive the occlusion).
   # Old behaviour: kalman: false, coast_frames: 6, max_missed_frames: 15, reassoc_dist: 0
@@ -22,6 +25,7 @@ tracker:
   reassoc_dist: 0.5        # re-match a lost vehicle whose centre is within 0.5 x its box size
   kalman_pos_std: 0.05     # position noise as a fraction of box size
   kalman_vel_std: 0.00625  # velocity noise per frame as a fraction of box size
+  kalman_coast_vel_decay: 0.85  # unobserved track: velocity x this per frame (camera moves too; 1 = off)
 
 flash:
   # Roof band: top fraction of the vehicle box, optionally extended above it

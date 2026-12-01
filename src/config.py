@@ -24,13 +24,19 @@ class DetectorConfig:
 class TrackerConfig:
     iou_match: float = 0.3
     max_missed_frames: int = 45
-    coast_frames: int = 30  # confirmed tracks: report a missed track this long
-    short_coast_frames: int = 6  # unconfirmed tracks (fewer than min_hits_to_coast matches)
+    # Reporting window for a track the detector lost: after this the box is hidden (not drawn,
+    # not in JSON, not analysed) but the track lives on until max_missed_frames, so a vehicle
+    # that reappears gets its ID, flash history and alert back. Long windows = floating boxes.
+    coast_frames: int = 3  # confirmed tracks
+    short_coast_frames: int = 2  # unconfirmed tracks (fewer than min_hits_to_coast matches)
     kalman: bool = True  # predict box motion; coast along the prediction instead of standing still
     min_hits_to_coast: int = 3  # matched detections before a track counts as confirmed
     reassoc_dist: float = 0.5  # 2nd pass: centre distance / box size to re-match (0 = off)
     kalman_pos_std: float = 0.05  # position noise as a fraction of box size
     kalman_vel_std: float = 0.00625  # velocity noise (per frame) as a fraction of box size
+    # While unobserved, shrink the predicted velocity by this factor per frame: the camera moves
+    # too, so an old velocity sends the box flying off the vehicle. 1 = constant velocity.
+    kalman_coast_vel_decay: float = 0.85
 
 
 @dataclass(frozen=True)

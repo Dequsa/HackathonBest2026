@@ -2,10 +2,11 @@
 
 With tracker.kalman each track carries a constant-velocity Kalman filter on the box centre and
 size. Every frame the box is predicted forward and detections are matched to the *predicted* box,
-so a moving vehicle stays matched. When the detector misses a confirmed vehicle (a tree or a pole
-hides it for a second), its box keeps moving along the predicted path for up to coast_frames and
-it keeps its track ID, so the flash history and alert survive the occlusion. Unconfirmed tracks
-coast only short_coast_frames. Unmatched confirmed
+so a moving vehicle stays matched. When the detector misses a vehicle, its box is still reported
+for a few frames (coast_frames, short_coast_frames if unconfirmed) to bridge single misses, then
+hidden so no box floats over empty road. The track itself lives on until max_missed_frames, with
+its velocity decaying, so a vehicle that reappears (a tree or a pole hid it) gets its ID, flash
+history and alert back. Unmatched confirmed
 tracks get a second chance by centre distance, for when the vehicle reappears off the prediction.
 """
 
@@ -144,6 +145,8 @@ class IouTracker:
         """One frame passed: move every Kalman track to its predicted box."""
         for t in self._tracks.values():
             if t.kf is not None:
+                if t.missed > 0:  # unobserved: let the old velocity die out instead of extrapolating
+                    t.kf.x[4:6] *= self.cfg.kalman_coast_vel_decay
                 t.kf.predict()
                 t.box = self._clip(t.kf.box())
 

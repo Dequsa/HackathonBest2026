@@ -1,5 +1,8 @@
 # Rozpoznawanie pojazdów służb, czerwone światła, OCR i tracking z Kalmanem
 
+> **Aktualizacja:** OCR napisów został usunięty z projektu (nieprzetestowany na prawdziwych
+> nagraniach, wolny na CPU, ciężka zależność). Fragmenty o OCR poniżej są nieaktualne.
+
 Dokumentacja części „osoby 3” (stan: 2026-12-01). Szczegóły techniczne po angielsku:
 [docs/emergency-classifier.md](emergency-classifier.md) oraz `docs/kalman-tracking.md`
 (na gałęzi `feat/kalman-tracking`). Prośba o testy na prawdziwych klipach: [DO-desquosa.md](../DO-desquosa.md).
@@ -105,9 +108,9 @@ Logika migania Kacpra (`src/flash/`) jest bez zmian na obu gałęziach.
 
 ```bash
 git checkout feat/emergency-classifier
-uv sync --extra export --extra ocr
+uv sync --extra export
 uv run --extra export python scripts/export_clip.py          # raz; ponownie po zmianie opisów w config.yaml
-uv run --extra ocr python -m src.runners.dev clips/KLIP.mp4 --out out/
+uv run python -m src.runners.dev clips/KLIP.mp4 --out out/
 ```
 
 - Bez CLIP: `classifier.enabled: false`. Bez OCR: `ocr.enabled: false` (albo brak grupy `ocr`:
@@ -191,7 +194,7 @@ pojazdów, `red_for_emergency: false`, `ocr.enabled: false`.
    (tylko niebieskie), więc dalekie czerwone światła (USA) nie dają alarmu.
 4. Kalman przy częściowym zasłonięciu: przewidziana ramka zostaje za pojazdem; po wyjściu zza
    przeszkody YOLO może dać dwie ramki i nowe ID przejmuje pojazd (~11 klatek bez alarmu w teście).
-5. Runner DL Streamera (`dls.py`, `gva_callback.py`) nie ma CLIP/OCR (używa `gvatrack`, nie Kalmana).
+5. Runner DL Streamera (`dls.py`, `gva_callback.py`) używa tego samego trackera Kalmana, CLIP/OCR i syreny co runner dev; nie był jeszcze uruchomiony na laptopie z Intelem.
 6. OCR wymaga grupy `ocr`; rapidocr ciągnie `opencv-python-headless`, które psuje okna OpenCV:
    `pyproject.toml` je blokuje (`[tool.uv] override-dependencies`).
 

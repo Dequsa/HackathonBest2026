@@ -1,16 +1,9 @@
-"""gvapython entry point for the DL Streamer runner (Intel Linux only).
+"""gvapython entry point for the DL Streamer runner (src/runners/dls.py).
 
 Loaded by:  gvapython module=src/runners/gva_callback.py class=EmergencyCallback
-            kwarg={"config": "config.yaml", "jsonl": "out/x.jsonl", "fps": 30,
-                   "video": "clips/x.mp4", "tracker": "ours"}
-Frames must arrive as BGRx (set caps before gvapython).
-
-Same decision logic as the dev runner: DL Streamer does decode, YOLO (gvadetect) and encode on
-the Intel GPU; this callback runs, per frame, on the CPU:
-  vehicle boxes from gvadetect -> track IDs (gvatrack's, or our Kalman tracker with tracker="ours")
-  -> siren from the audio track (if any) -> EmergencyDecider (flash x CLIP, red lights, neighbours)
-     or the plain flash logic when classifier.enabled is false
-  -> JSONL record + the same annotation as the dev runner, drawn into the frame.
+            kwarg={"config": "config.yaml", "jsonl": "out/x.jsonl", "fps": 30, "video": "in.mp4"}
+Frames must arrive as BGRx (dls.py sets the caps before gvapython). All detection logic is the
+shared src.pipeline.EmergencyPipeline, the same one the dev runner uses.
 """
 
 from __future__ import annotations
@@ -18,104 +11,89 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-try:  # repo root, for `src.*`; gvapython executes this file without defining __file__
-    _ROOT = Path(__file__).resolve().parents[2]
-except NameError:
-    _ROOT = Path.cwd()  # dls.py runs gst-launch from the repo root
-sys.path.insert(0, str(_ROOT))
+# Repo root on sys.path for `src.*`. gvapython may load this file without setting __file__;
+# then the root is already importable (cwd = repo root, as dls.py / the Docker image use).
+if "__file__" in globals():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import cv2  # noqa: E402
 
 from src.config import load_config  # noqa: E402
-from src.flash import FlashState, analyze_frame, prune  # noqa: E402
 from src.fps import FpsMeter  # noqa: E402
-from src.output import JsonlWriter, annotate, build_record  # noqa: E402
-from src.tracking import IouTracker  # noqa: E402
+from src.output import JsonlWriter, build_record, validate_record  # noqa: E402
+from src.pipeline import EmergencyPipeline  # noqa: E402
 
 VEHICLE_LABELS = {"car", "bus", "truck"}
 
 
 class EmergencyCallback:
     def __init__(self, config: str = "config.yaml", jsonl: str = "out/out.jsonl", fps: float = 30.0,
-                 video: str = "", tracker: str = "gvatrack") -> None:
+                 video: str | None = None, validate: bool = True, live_audio: bool = False) -> None:
+        """live_audio: the pipeline has the gvaaudiodetect branch; read the siren from it.
+        Otherwise the siren comes from decoding `video` with ffmpeg (or is off)."""
         self.cfg = load_config(config)
         self.fps = float(fps)
-        self.state = FlashState()
+        self.video = video
+        self.live_audio = live_audio
+        self.validate = validate
+        self.interval = max(1, self.cfg.detector.inference_interval)
+        self.use_gvatrack = self.cfg.dls.tracker == "gvatrack"
         self.writer = JsonlWriter(jsonl)
         self.meter = FpsMeter()
         self.pipeline_fps: float | None = None
-        self.idx = 0
-        self._seen: set[tuple[str, int]] = set()
-        self.use_our_tracker = tracker == "ours"
-        self.tracker: IouTracker | None = None  # created on the first frame (needs the frame size)
+        self.pipe: EmergencyPipeline | None = None  # built on the first frame (needs its size)
+        self.size = (0, 0)
+        self.siren_heard = False
 
-        self.decider = None
-        if self.cfg.classifier.enabled:
-            from src.classify.decision import EmergencyDecider
+    def _start(self, width: int, height: int) -> EmergencyPipeline:
+        self.size = (width, height)
+        if self.live_audio:
+            from src.audio.live import BOARD
 
-            self.decider = EmergencyDecider(self.cfg, self.fps)
-
-        self.listener = None
-        if video:
-            from src.audio.listener import open_siren_listener
-
-            self.listener, status = open_siren_listener(video, self.cfg)
-            print(status, flush=True)
-
-    def _is_vehicle(self, roi) -> bool:
-        """By label name, or by COCO class id when the IR carries no label names."""
-        label = roi.label() or ""
-        try:
-            label_id = int(roi.label_id())
-        except Exception:  # older gstgva without label_id()
-            label_id = -1
-        if (label, label_id) not in self._seen:  # log what gvadetect delivers (first frames)
-            self._seen.add((label, label_id))
-            print(f"[gva] detection label={label!r} label_id={label_id}", file=sys.stderr, flush=True)
-        if label:
-            return label in VEHICLE_LABELS
-        return label_id in self.cfg.detector.class_ids
-
-    def _vehicles(self, frame) -> tuple[list[tuple[int, int, int, int]], list[int]]:
-        boxes, ids = [], []
-        for roi in frame.regions():
-            if not self._is_vehicle(roi):
-                continue
-            r = roi.rect()
-            boxes.append((int(r.x), int(r.y), int(r.x + r.w), int(r.y + r.h)))
-            ids.append(roi.object_id() or id(roi))
-        return boxes, ids
+            pipe = EmergencyPipeline(self.cfg, self.fps, self.size, siren=BOARD)
+        else:
+            pipe = EmergencyPipeline(self.cfg, self.fps, self.size, self.video)
+        print(pipe.siren_status, file=sys.stderr, flush=True)
+        return pipe
 
     def process_frame(self, frame) -> bool:  # frame: gstgva.VideoFrame
-        boxes, ids = self._vehicles(frame)
+        boxes, ids = [], []
+        for roi in frame.regions():
+            if roi.label() not in VEHICLE_LABELS:
+                continue
+            r = roi.rect()  # original-frame pixels
+            boxes.append((int(r.x), int(r.y), int(r.x + r.w), int(r.y + r.h)))
+            ids.append(roi.object_id() if self.use_gvatrack else None)
+
         with frame.data() as data:  # writable BGRx view of the original frame
-            h, w = data.shape[:2]
-            if self.use_our_tracker:  # Kalman tracker on gvadetect's boxes (gvatrack left out)
-                if self.tracker is None:
-                    self.tracker = IouTracker(self.cfg.tracker, frame_size=(w, h))
-                boxes, ids = self.tracker.update(boxes)
-            siren = self.listener.heard_at((self.idx + 1) / self.fps) if self.listener else False
-
+            if self.pipe is None:  # frame size from the pixels themselves
+                self.pipe = self._start(data.shape[1], data.shape[0])
             bgr = cv2.cvtColor(data, cv2.COLOR_BGRA2BGR)
-            if self.decider is not None:
-                result = self.decider.step(bgr, boxes, ids, siren=siren)
+            if self.use_gvatrack:
+                keep = [i for i, t in enumerate(ids) if t is not None]
+                result = self.pipe.step(bgr, tracked=([boxes[i] for i in keep], [ids[i] for i in keep]))
             else:
-                result = analyze_frame(bgr, boxes, ids, self.state, self.fps, self.cfg.flash, siren=siren)
-                prune(self.state, self.cfg.tracker.max_missed_frames)
-            self.writer.write(build_record(result))
+                # gvadetect runs on every `interval`-th frame; in between our Kalman tracker predicts.
+                ran = (self.pipe.frame_idx % self.interval) == 0
+                result = self.pipe.step(bgr, boxes if ran else None)
 
-            # Same overlay as the dev runner (alert boxes, lightbars, banner, FPS, p_emerg).
-            annotate(data, result, self.pipeline_fps if self.cfg.output.fps_overlay else None,
-                     self.cfg.output.draw_all_tracks)
-            if self.decider is not None:
-                self.decider.draw(data)
+            record = build_record(result)
+            if self.validate:
+                validate_record(record, *self.size)
+            self.writer.write(record)
+            self.pipe.draw(data, result, self.pipeline_fps)
+
+        if not self.live_audio and result.siren != self.siren_heard:  # (audio branch logs its own)
+            self.siren_heard = result.siren
+            t = self.pipe.frame_idx / self.fps
+            print(f"siren {'heard' if result.siren else 'gone'} at {t:.1f} s", file=sys.stderr, flush=True)
 
         # In a streaming pipeline, steady-state callback rate == end-to-end throughput.
         self.pipeline_fps = self.meter.tick()
-        self.idx += 1
         return True
 
-    def __del__(self) -> None:
+    def close(self) -> None:
+        """Flush outputs and stop the audio decoder (if any). Safe to call twice."""
         self.writer.close()
-        if self.listener:
-            self.listener.close()
+        if self.pipe is not None:
+            self.pipe.close()

@@ -12,13 +12,11 @@ from pathlib import Path
 
 import cv2
 
-from src.audio.listener import open_siren_listener
 from src.config import load_config
 from src.detect.yolo import YoloDetector
-from src.flash import FlashState, analyze_frame, prune
 from src.fps import FpsMeter
-from src.output import JsonlWriter, annotate, build_record, validate_record
-from src.tracking import IouTracker
+from src.output import JsonlWriter, build_record, validate_record
+from src.pipeline import EmergencyPipeline
 
 
 WINDOW = "emergency detection (q: quit, space: pause)"
@@ -45,22 +43,10 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
     writer = cv2.VideoWriter(str(out_video), cv2.VideoWriter_fourcc(*"mp4v"), src_fps, (w, h))
 
     detector = YoloDetector(det_cfg)
-
-    listener, siren_status = open_siren_listener(video, cfg)
-    print(siren_status)
-    siren_frames = 0
-
-    tracker = IouTracker(cfg.tracker, frame_size=(w, h))  # keeps predicted boxes inside the frame
-    state = FlashState()
-    decider = None
-    if cfg.classifier.enabled:  # flash x CLIP "is it an emergency vehicle?" (src/classify/decision.py)
-        from src.classify.decision import EmergencyDecider
-
-        decider = EmergencyDecider(cfg, src_fps)
+    pipe = EmergencyPipeline(cfg, src_fps, (w, h), video)
+    print(pipe.siren_status)
     meter = FpsMeter()
     fps: float | None = None
-    first_alert: int | None = None
-    alerts = 0
 
     with JsonlWriter(out_json) as jw:
         idx = 0
@@ -68,33 +54,15 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
             ok, frame = cap.read()
             if not ok:
                 break
-            if idx % det_cfg.inference_interval == 0:
-                boxes, ids = tracker.update([d.box for d in detector(frame)])
-            else:
-                boxes, ids = tracker.predict()
-
-            # Audio up to the end of this frame -> is a siren heard? (False if no audio)
-            siren = listener.heard_at((idx + 1) / src_fps) if listener else False
-            siren_frames += siren
-
-            # Exactly one analysis per frame: the classifier path runs its own (blue and red).
-            if decider is not None:
-                result = decider.step(frame, boxes, ids, siren=siren)
-            else:
-                result = analyze_frame(frame, boxes, ids, state, src_fps, cfg.flash, siren=siren)
-                prune(state, cfg.tracker.max_missed_frames)
+            dets = [d.box for d in detector(frame)] if idx % det_cfg.inference_interval == 0 else None
+            result = pipe.step(frame, dets)
 
             record = build_record(result)
             if validate:
                 validate_record(record, w, h)
             jw.write(record)
-            if result.emergency_active:
-                alerts += 1
-                first_alert = idx if first_alert is None else first_alert
 
-            annotate(frame, result, fps if cfg.output.fps_overlay else None, cfg.output.draw_all_tracks)
-            if decider is not None:
-                decider.draw(frame)
+            pipe.draw(frame, result, fps)
             writer.write(frame)
             fps = meter.tick()  # measured after encode -> whole pipeline
             idx += 1
@@ -113,10 +81,8 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
         cv2.destroyAllWindows()
     cap.release()
     writer.release()
-    if listener:
-        listener.close()
-    print(f"frames={idx} alert_frames={alerts} first_alert_frame={first_alert} "
-          f"siren_frames={siren_frames} last_fps={fps or 0:.1f}")
+    pipe.close()
+    print(pipe.summary(fps))
     print(f"video: {out_video}\njsonl: {out_json}")
     return 0
 

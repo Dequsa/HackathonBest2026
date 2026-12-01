@@ -25,7 +25,7 @@ tracker:
 
 flash:
   # Roof band: top fraction of the vehicle box, optionally extended above it
-  roof_band_frac: 0.35
+  roof_band_frac: 0.15     # top share of the box searched for lights (0.35 caught body paint and reflections)
   roof_extend_up_frac: 0.15
   roi_size: [96, 32]       # (width, height) the roof band is resized to
 
@@ -67,6 +67,16 @@ flash:
   hazard_sync_penalty: 0.3
   min_confidence: 0.5
 
+  # Reflection checks, 0 = off (try with scripts/eval_clips.py --set flash.x=y):
+  min_step_sharpness: 0.0    # a real LED switches on/off within a frame or two (~1); a sky or paint
+                             # reflection drifts in and out as the car moves (low). Try 0.4
+  reflection_sync_corr: 0.0  # two vehicles flashing in sync (correlation >= this, try 0.8), and one
+  reflection_max_ratio: 0.5  # swings less than this x the other: the weaker one is a reflection
+
+  # Camera-shake / on-off contrast checks, 0 = off (try with scripts/eval_clips.py --set flash.x=y):
+  jitter_pad_frac: 0.0       # measure blue over a band grown by this share of box width/height, so shaking paint stays inside (try 0.1)
+  max_off_ratio: 0.0         # 10th/90th percentile of the light series: a real strobe goes dark (try 0.5)
+
   # Stability (output only; doesn't delay the first alert)
   alert_hold_s: 1.0        # keep a vehicle flagged this long after its last flashing verdict
   lightbar_hold_s: 0.5     # keep showing the lightbar box this long after the lights were last seen
@@ -86,14 +96,16 @@ flash:
   siren_enables_red: true  # count red lights too while a siren is heard (overrides use_red)
   siren_conf_bonus: 0.1    # added to the confidence of flashing vehicles
 
-  # Brightness flicker over the WHOLE vehicle box, near-white spots only: catches lights so
-  # overexposed they clip to white (night, close range) and grille/bumper lights.
+  # Brightness flicker in the light-bar area, near-white spots only: catches lights so
+  # overexposed they clip to white (night, close range).
   # A bright-only flash counts only if some blue was seen in the box within window_s.
   bright_check: true
+  bright_region: roof           # "roof": only the light-bar area (roof band); "box": whole vehicle
+  blue_contrast_min: 0          # >0: saturated blue must also stand out; tested at 40, made alerts later
   bright_val_min: 240           # brightness (0-255) that counts as a blown-out light
   bright_sat_max: 80            # near-white only (clipped light centres); coloured lights are the colour checks' job
   bright_min_swing: 0.004       # bright share of the whole box; lights are small vs. a whole car
-  blue_confirm_min: 0.001       # min blue share of the box, seen at least once in the window
+  blue_confirm_min: 0.01        # min blue share of the searched area, seen at least once in the window
   box_size: [64, 48]            # whole-box masks are shrunk to this (area-averaged) for the stats
   bright_spot_frac: 0.15        # a light must be smaller than this share of the box (bright paint is not)
   bright_contrast_min: 40       # ...and this much brighter than its surroundings (white top-hat)
@@ -107,7 +119,8 @@ audio:
 
 siren:
   enabled: true            # needs models/yamnet (python scripts/export_yamnet.py) and audio
-  model_xml: models/yamnet/yamnet.xml
+  model_xml: models/yamnet/yamnet.xml          # dev runner (ffmpeg audio + OpenVINO)
+  gva_model_xml: models/yamnet/yamnet_gva.xml  # DL Streamer: audio branch with gvaaudiodetect
   labels_csv: models/yamnet/yamnet_class_map.csv
   device: CPU              # CPU | GPU | NPU; tiny model (~3 ms on CPU), keep it off YOLO's device
   classes: ["Siren", "Police car (siren)", "Ambulance (siren)",
@@ -174,50 +187,11 @@ classifier:
     - a photo of an SUV
     - a photo of a car with its brake lights on
 
-# Optional lettering check (src/classify/ocr.py, RapidOCR PP-OCR on OpenVINO): a service word
-# read on a flashing vehicle raises p_emergency to at least `boost` (sticky per track).
-# Needs: uv sync --extra ocr  and the local models: uv run python scripts/fetch_ocr_models.py
-# (nothing is downloaded at run time). Runs only on vehicles whose lights are flashing and that
-# CLIP doesn't already rate as emergency; ~170 ms per read on an i5 CPU, so at most
-# max_per_frame reads per frame and max_attempts per vehicle.
-ocr:
-  enabled: false           # off: not measured to help on real clips (CLIP already reads big lettering); candidate for removal
-  model_dir: models/ocr    # PP-OCRv6 det + rec (+ unused cls) ONNX, run by OpenVINO
-  det_side_len: 640        # longest side fed to the text detector (480: faster, less detail)
-  min_box_px: 80           # vehicle boxes smaller than this are unreadable -> skipped
-  min_text_score: 0.6
-  interval_frames: 15
-  max_attempts: 3
-  max_per_frame: 1
-  try_mirrored: true       # read the flipped crop too (mirrored AMBULANCE on bonnets)
-  boost: 0.9
-  # Matched after upper-casing, removing accents/spaces and fixing 0->O 1->I 5->S, allowing
-  # 1 wrong letter (5-7 letters) or 2 (8+). Keep words >= 5 letters to avoid random hits.
-  keywords:
-    - POLICE
-    - POLICJA
-    - POLIZEI
-    - POLICIA
-    - POLIZIA
-    - POLITIE
-    - SHERIFF
-    - TROOPER
-    - HIGHWAY PATROL
-    - AMBULANCE
-    - AMBULANS
-    - AMBULANZ
-    - AMBULANCIA
-    - RETTUNGSDIENST
-    - NOTARZT
-    - PARAMEDIC
-    - POGOTOWIE
-    - RATUNKOWE
-    - RESCUE
-    - STRAZ
-    - POZARNA
-    - FIRE DEPT
-    - FIRE RESCUE
-    - FEUERWEHR
-    - POMPIERS
-    - BOMBEROS
-    - VIGILI DEL FUOCO
+dls:                       # DL Streamer runner (src/runners/dls.py, Docker: ./run.sh)
+  tracker: kalman          # kalman: our Kalman tracker inside gvapython | gvatrack: DL Streamer's tracker
+  gvatrack_type: short-term-imageless
+  convert: auto            # auto | vapostproc (iGPU) | videoconvert (CPU): frames -> BGRx for gvapython
+  encoder: auto            # auto (vah264enc > openh264enc > avenc_mpeg4) | one of those names
+  bitrate_kbps: 8000       # software encoders only
+  pre_process_backend: ""  # gvadetect pre-process-backend ("" = default; va-surface-sharing on iGPU)
+  nireq: 2                 # parallel inference requests in gvadetect

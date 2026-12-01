@@ -35,7 +35,7 @@ class TrackerConfig:
 
 @dataclass(frozen=True)
 class FlashConfig:
-    roof_band_frac: float = 0.35
+    roof_band_frac: float = 0.15
     roof_extend_up_frac: float = 0.15
     roi_size: tuple[int, int] = (96, 32)
     blue_hue: tuple[int, int] = (100, 130)
@@ -46,6 +46,7 @@ class FlashConfig:
     blue_excess_min: int = 30
     blue_excess_val_min: int = 150
     blue_excess_contrast_min: int = 40
+    blue_contrast_min: int = 0  # >0: saturated blue must also stand out (spot, not body paint)
     dilate_px: int = 2
     use_red: bool = False
     diff_lag_frames: int = 2
@@ -65,6 +66,13 @@ class FlashConfig:
     hazard_sync_corr: float = 0.7
     hazard_sync_penalty: float = 0.3
     min_confidence: float = 0.5
+    # Reflection checks (0 = off):
+    min_step_sharpness: float = 0.0  # lights switch abruptly; reflections drift (0-1)
+    reflection_sync_corr: float = 0.0  # two vehicles flashing in sync at least this much...
+    reflection_max_ratio: float = 0.5  # ...and one swings this much less: it's a reflection
+    # Camera-shake and on/off contrast checks (0 = off):
+    jitter_pad_frac: float = 0.0  # measure blue over a band grown by this share of the box
+    max_off_ratio: float = 0.0  # 10th percentile of the series / 90th must be at most this
     alert_hold_s: float = 1.0
     lightbar_hold_s: float = 0.5
     # Screen areas to ignore, as (x0, y0, x1, y1) fractions of the frame, e.g. a channel
@@ -77,10 +85,11 @@ class FlashConfig:
     siren_conf_bonus: float = 0.1    # added to the confidence of vehicles that already flash
     # Colour-blind brightness flicker over the whole vehicle box (blown-out lights)
     bright_check: bool = True
+    bright_region: str = "roof"  # "box": whole vehicle, "roof": only the roof band (light bar area)
     bright_val_min: int = 240
     bright_sat_max: int = 80
     bright_min_swing: float = 0.004
-    blue_confirm_min: float = 0.001
+    blue_confirm_min: float = 0.01
     box_size: tuple[int, int] = (64, 48)
     bright_spot_frac: float = 0.15
     bright_contrast_min: int = 40
@@ -104,6 +113,7 @@ class AudioConfig:
 class SirenConfig:
     enabled: bool = True
     model_xml: str = "models/yamnet/yamnet.xml"
+    gva_model_xml: str = "models/yamnet/yamnet_gva.xml"  # DL Streamer gvaaudiodetect variant
     labels_csv: str = "models/yamnet/yamnet_class_map.csv"
     device: str = "CPU"
     # AudioSet display names whose scores count as "siren" (max over them).
@@ -149,20 +159,16 @@ class ClassifierConfig:
 
 
 @dataclass(frozen=True)
-class OcrConfig:
-    """Optional lettering check (src/classify/ocr.py): a service word on the vehicle -> emergency."""
+class DlsConfig:
+    """DL Streamer runner (src/runners/dls.py). Detector model/device come from `detector`."""
 
-    enabled: bool = False
-    model_dir: str = "models/ocr"  # local PP-OCR ONNX files (scripts/fetch_ocr_models.py)
-    det_side_len: int = 640  # longest side of the crop fed to the text detector
-    min_box_px: int = 80  # shorter vehicle-box side below this -> text unreadable, skip
-    min_text_score: float = 0.6  # drop OCR lines recognised with lower confidence
-    interval_frames: int = 15  # re-read a flashing track every N frames until a word is found
-    max_attempts: int = 3  # give up on a track after this many reads without a word
-    max_per_frame: int = 1  # OCR calls per frame (round-robin over suspects)
-    try_mirrored: bool = True  # also read the horizontally flipped crop (AMBULANCE on bonnets)
-    boost: float = 0.9  # p_emergency becomes at least this once a word is found (sticky per track)
-    keywords: tuple[str, ...] = ("POLICE", "POLICJA", "AMBULANCE", "STRAZ", "FIRE")
+    tracker: str = "kalman"          # kalman: our Kalman tracker in gvapython | gvatrack: DL Streamer's
+    gvatrack_type: str = "short-term-imageless"
+    convert: str = "auto"            # auto | vapostproc (iGPU) | videoconvert (CPU): to BGRx for gvapython
+    encoder: str = "auto"            # auto | vah264enc | openh264enc | avenc_mpeg4
+    bitrate_kbps: int = 8000         # software encoders only (vah264enc picks its own)
+    pre_process_backend: str = ""    # gvadetect pre-process-backend; "" = DL Streamer default
+    nireq: int = 2                   # parallel inference requests in gvadetect
 
 
 @dataclass(frozen=True)
@@ -174,7 +180,7 @@ class Config:
     audio: AudioConfig = field(default_factory=AudioConfig)
     siren: SirenConfig = field(default_factory=SirenConfig)
     classifier: ClassifierConfig = field(default_factory=ClassifierConfig)
-    ocr: OcrConfig = field(default_factory=OcrConfig)
+    dls: DlsConfig = field(default_factory=DlsConfig)
 
 
 def _build(cls: type, raw: dict[str, Any] | None) -> Any:
@@ -200,5 +206,5 @@ def load_config(path: str | Path = "config.yaml") -> Config:
         audio=_build(AudioConfig, raw.get("audio")),
         siren=_build(SirenConfig, raw.get("siren")),
         classifier=_build(ClassifierConfig, raw.get("classifier")),
-        ocr=_build(OcrConfig, raw.get("ocr")),
+        dls=_build(DlsConfig, raw.get("dls")),
     )

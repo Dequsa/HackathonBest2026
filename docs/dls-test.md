@@ -1,4 +1,4 @@
-# Test DL Streamera na laptopie serwerowym (gałąź `feat/dls-decider`)
+# Test DL Streamera na laptopie serwerowym (gałąź `feat/dls-decider-main`)
 
 Cel: sprawdzić, że runner DL Streamera (`src/runners/dls.py`) działa z pełną logiką (CLIP,
 czerwone światła, sąsiedzi, Kalman, syrena) i ile jest szybszy od runnera `dev`.
@@ -12,15 +12,15 @@ filesrc ! decodebin3 (dekodowanie, iGPU) ! gvadetect yolo11n (GPU) ! videoconver
   ! gvafpscounter ! videoconvert ! vah264enc (kodowanie, iGPU) ! mp4mux ! filesink
 ```
 
-`--tracker ours` (domyślnie): nasz tracker z Kalmanem w callbacku, `gvadetect` co klatkę.
-`--tracker gvatrack`: tracker Intela (uwzględnia `detector.inference_interval`).
-`--watermark`: dodatkowo wszystkie detekcje YOLO na wideo (debug).
+`dls.tracker: kalman` (domyślnie): nasz tracker z Kalmanem w callbacku, `gvadetect` co klatkę.
+`dls.tracker: gvatrack`: tracker Intela (uwzględnia `detector.inference_interval`).
+`detector.device` i `dls.tracker` ustawia się w `config.yaml` (albo w osobnym pliku `--config`).
 
 ## 1. Repo i modele (na hoście, poza Dockerem)
 
 ```bash
 cd ~/HackathonBest2026
-git fetch && git checkout feat/dls-decider && git pull
+git fetch && git checkout feat/dls-decider-main && git pull
 ```
 
 Klipy, YOLO i CLIP są w repo. CLIP ma wagi INT8 (88 MB, mieści się w limicie GitHuba; wynik
@@ -59,18 +59,11 @@ python3 -m pytest -q tests/test_gva_callback.py tests/test_decision.py      # je
 ## 3. Jeden klip
 
 ```bash
-python3 -m src.runners.dls clips/pos_us_fire_truck.mp4 --out out/dls --device GPU --print   # podgląd komendy
-python3 -m src.runners.dls clips/pos_us_fire_truck.mp4 --out out/dls --device GPU
+python3 -m src.runners.dls clips/pos_us_fire_truck.mp4 --out out/dls --print   # podgląd komendy
+python3 -m src.runners.dls clips/pos_us_fire_truck.mp4 --out out/dls
 ```
 
-Na początku w terminalu powinny pojawić się linie:
-
-```
-[gva] detection label='car' label_id=2
-```
-
-**Jeśli zamiast `car` / `bus` / `truck` są inne nazwy albo `label=''`:** callback i tak bierze pojazdy
-po `label_id` 2, 5, 7 (COCO). Jeśli `label_id` też jest inny, wklej te linie, to dopasujemy.
+Na początku w terminalu powinna pojawić się linia `dls: detector GPU, tracker kalman, ...`.
 
 Wynik: `out/dls/pos_us_fire_truck_annotated.mp4` (ramki, `p_emerg`, FPS) i `out/dls/pos_us_fire_truck.jsonl`.
 

@@ -85,7 +85,9 @@ def run(video: Path, out_dir: Path, config: Path, device: str | None, show: bool
     writer = cv2.VideoWriter(str(out_video), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
 
     detector = YoloDetector(det_cfg)
-    callback = EmergencyCallback(str(config), str(out_json), fps, video=str(video), tracker="ours")
+    # dls_sim stands in for gvadetect, so hand the callback every frame's boxes (no skipped frames).
+    callback = EmergencyCallback(str(config), str(out_json), fps, video=str(video))
+    callback.interval = 1
     n = 0
     while True:
         ok, frame = cap.read()
@@ -111,7 +113,7 @@ def run(video: Path, out_dir: Path, config: Path, device: str | None, show: bool
         cv2.destroyAllWindows()
     cap.release()
     writer.release()
-    callback.writer.close()
+    callback.close()
     alerts = out_json.read_text(encoding="utf-8").count('"emergency_active":true')
     print(f"frames={n} alert_frames={alerts}")
     print(f"video: {out_video}\njsonl: {out_json}")

@@ -2,7 +2,28 @@
 
 Real-time **active emergency vehicle detection** on dashcam video, running locally on Intel hardware via OpenVINO (Edge AI Challenge hackathon). See [CLAUDE.md](CLAUDE.md) for requirements, scoring and design.
 
-## Quick start (macOS / any CPU)
+## Main pipeline: DL Streamer in Docker
+
+```bash
+./run.sh clips/input.mp4                 # builds the image on first use -> out/<name>_annotated.mp4 + .jsonl
+./run.sh clips/input.mp4 --out results/  # other output folder
+./run.sh clips/input.mp4 --print         # show the gst-launch-1.0 command
+./run.sh --build                         # rebuild the image (after changing models/)
+```
+
+```
+filesrc ! decodebin3 name=dec
+  video: dec. ! gvadetect (YOLO11) ! [gvatrack] ! gvapython (tracking, flash x CLIP, JSONL, overlay)
+              ! gvafpscounter ! encoder ! mp4mux ! filesink
+  audio: dec. ! 16 kHz mono ! gvaaudiodetect (YAMNet, every 0.5 s) ! gvapython (siren on/off) ! fakesink
+```
+Both branches run live in one process: each video frame uses the siren state from audio windows that ended before it (`src/audio/live.py`). Clips without audio simply have no audio branch.
+Image: `intel/dlstreamer:2026.2.0-ubuntu24` + PyYAML (see `Dockerfile`). `config.yaml` and `src/` are mounted, so edits apply without a rebuild; `models/` is baked in.
+On Linux the iGPU (`/dev/dri`) and NPU (`/dev/accel`) are passed through when present (set `detector.device: GPU`); the encoder becomes `vah264enc`. On a Mac it runs under x86 emulation: CPU only, ~6 fps, fine for checking it works. DL Streamer settings: `dls:` in `config.yaml`.
+
+## Dev runner (macOS / any CPU, no Docker)
+
+Same detection logic (`src/pipeline.py`), OpenCV decode/encode instead of GStreamer. For tuning on a laptop:
 
 ```bash
 uv sync
@@ -13,18 +34,18 @@ The YOLO11n models (OpenVINO INT8 + FP16) are in `models/`, so no PyTorch is nee
 
 Outputs: `out/<name>_annotated.mp4` (with whole-pipeline FPS overlay) and `out/<name>.jsonl` (one record per frame).
 
-**Audio (optional):** if the clip has an audio track and `ffmpeg` is installed, YAMNet listens for sirens every 0.5 s. A heard siren only lowers the bar for vehicles that already flash (fewer cycles needed, red lights allowed, small confidence bonus); it never raises an alert by itself. Without audio the pipeline behaves exactly as before. Check a clip's audio with `python -m src.audio clips/input.mp4`.
-### Emergency-vehicle classifier (CLIP + optional OCR)
+**Audio (optional):** if the clip has an audio track, YAMNet listens for sirens every 0.5 s (DL Streamer: `gvaaudiodetect` branch; dev runner: ffmpeg + OpenVINO). A heard siren only lowers the bar for vehicles that already flash (fewer cycles needed, red lights allowed, small confidence bonus); it never raises an alert by itself. Without audio the pipeline behaves exactly as before. Check a clip's audio with `python -m src.audio clips/input.mp4`.
+### Emergency-vehicle classifier (CLIP)
 
 Alerts are gated on "is it an emergency-services vehicle?" and red lights count for those vehicles
-(`classifier:` / `ocr:` in `config.yaml`, details in [docs/emergency-classifier.md](docs/emergency-classifier.md)):
+(`classifier:` in `config.yaml`, details in [docs/emergency-classifier.md](docs/emergency-classifier.md)):
 
 ```bash
-uv sync --extra export --extra ocr
+uv sync --extra export
 uv run --extra export python scripts/export_clip.py   # once: CLIP image encoder -> models/clip_b32/
 ```
 
-Set `classifier.enabled: false` to run without it; without the `ocr` extra the pipeline runs without OCR.
+Set `classifier.enabled: false` to run without it.
 
 ## Try it on a random clip
 
@@ -39,28 +60,33 @@ uv run python scripts/play.py --list           # list the clips
 Add `--seed N` to get the same pick again; anything after `--` goes to the runner (e.g. `-- --start 5`).
 Debug viewer keys: space play/pause, `.` step, click a vehicle, `d b m w l` layers, `r` reload `config.yaml`, `q` quit.
 
-## Intel box (Ubuntu + DL Streamer)
+## Scoring changes on the labelled clips
 
 ```bash
-python -c "import openvino as ov; print(ov.Core().available_devices)"
-python -m src.runners.dls clips/input.mp4 --out out/ --print   # show the gst-launch pipeline
-python -m src.runners.dls clips/input.mp4 --out out/
+uv run python scripts/eval_clips.py --tag base                                  # all pos_* / neg_* clips
+uv run python scripts/eval_clips.py --tag try --set flash.max_hz=12 --compare base
 ```
+
+YOLO boxes are cached in `out/cache/`, so later runs take a few minutes.
+
+## Intel box (Ubuntu + DL Streamer)
+
+Use `./run.sh` as above; Docker setup and device checks are in [docs/intel-setup.md](docs/intel-setup.md).
 
 ## Layout
 
 ```
-src/flash/       pure detection logic (HSV mask, blobs, temporal decision), shared by both runners
-src/detect/      OpenVINO wrappers: YOLO vehicles, YAMNet siren score
-src/audio/       audio decode (ffmpeg), siren hysteresis, SirenListener for the runners
-src/tracking.py  IoU tracker (dev runner; DL Streamer uses gvatrack)
-src/classify/    CLIP emergency-vehicle classifier, OCR of lettering, final alert decision (dev runner)
-src/detect/      OpenVINO YOLO wrapper (dev runner)
-src/tracking.py  IoU tracker + Kalman motion prediction (dev runner; DL Streamer uses gvatrack), see docs/kalman-tracking.md
+src/pipeline.py  per-frame core shared by both runners: tracking -> siren -> flash x CLIP -> overlay
+src/flash/       pure detection logic (HSV mask, blobs, temporal decision)
+src/detect/      OpenVINO wrappers: YOLO vehicles (dev runner; DL Streamer uses gvadetect), YAMNet siren score
+src/audio/       audio decode (ffmpeg), siren hysteresis, SirenListener
+src/tracking.py  IoU tracker + Kalman motion prediction (both runners; dls.tracker: gvatrack swaps in DL Streamer's), see docs/kalman-tracking.md
+src/classify/    CLIP emergency-vehicle classifier, final alert decision
 src/output/      JSON schema + JSONL writer + video annotation
-src/runners/     dev.py (OpenCV + OpenVINO), dls.py + gva_callback.py (DL Streamer)
+src/runners/     dls.py + gva_callback.py (DL Streamer, main), dev.py (OpenCV + OpenVINO), debug_ui.py
+Dockerfile       DL Streamer image; run.sh builds and runs it
 config.yaml      every threshold
-tests/           synthetic-frame + schema tests
+tests/           synthetic-frame, schema and runner tests
 ```
 
 ## Tests

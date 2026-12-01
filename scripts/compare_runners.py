@@ -20,6 +20,8 @@ import sys
 import time
 from pathlib import Path
 
+import yaml
+
 OUT = Path("out")
 
 
@@ -28,6 +30,16 @@ def run(cmd: list[str], log: Path) -> tuple[float, int]:
     with log.open("w", encoding="utf-8") as f:
         rc = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT)
     return time.perf_counter() - t, rc
+
+
+def dls_config(base: Path, device: str, tracker: str, dest: Path) -> Path:
+    """The DLS runner reads device/tracker from config: write a temporary copy with both set."""
+    raw = yaml.safe_load(base.read_text(encoding="utf-8")) or {}
+    raw.setdefault("detector", {})["device"] = device
+    raw.setdefault("dls", {})["tracker"] = tracker
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    return dest
 
 
 def alerts(jsonl: Path) -> list[bool]:
@@ -41,9 +53,10 @@ def main() -> int:
     p.add_argument("videos", type=Path, nargs="+")
     p.add_argument("--device", default="GPU", help="YOLO device for both runners")
     p.add_argument("--config", type=Path, default=Path("config.yaml"))
-    p.add_argument("--tracker", choices=("ours", "gvatrack"), default="ours")
+    p.add_argument("--tracker", choices=("kalman", "gvatrack"), default="kalman")
     a = p.parse_args()
 
+    dls_cfg = dls_config(a.config, a.device, a.tracker, OUT / "cmp_dls" / "config.yaml")
     rows = []
     for v in a.videos:
         res = {}
@@ -51,7 +64,7 @@ def main() -> int:
             ("dev", [sys.executable, "-m", "src.runners.dev", str(v), "--out", str(OUT / "cmp_dev"),
                      "--config", str(a.config), "--device", a.device]),
             ("dls", [sys.executable, "-m", "src.runners.dls", str(v), "--out", str(OUT / "cmp_dls"),
-                     "--config", str(a.config), "--device", a.device, "--tracker", a.tracker]),
+                     "--config", str(dls_cfg)]),
         ):
             (OUT / f"cmp_{name}").mkdir(parents=True, exist_ok=True)
             secs, rc = run(cmd, OUT / f"cmp_{name}" / f"{v.stem}.log")

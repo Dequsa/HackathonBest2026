@@ -1,0 +1,10 @@
+.git
+.venv
+.idea
+.vscode
+.pytest_cache
+**/__pycache__
+clips
+out*
+models/**/*.tflite
+*.pt

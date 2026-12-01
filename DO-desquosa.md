@@ -12,7 +12,7 @@ plus skrypt porównania detektorów).
 ```bash
 git fetch
 git checkout feat/emergency-classifier
-uv sync --extra export --extra ocr
+uv sync --extra export
 uv run --extra export python scripts/export_clip.py                                   # CLIP -> models/clip_b32/
 uv run --extra export python scripts/export_model.py --weights yolo11n.pt --imgsz 960       # YOLO 960 INT8
 uv run --extra export python scripts/export_model.py --weights yolo11n.pt --imgsz 960 --fp  # YOLO 960 FP16
@@ -39,8 +39,8 @@ wykryty), `lead` = ile klatek przed tym, jak pojazd ma 150 px, już był wykryty
 Dla każdego klipu dwa przebiegi:
 
 ```bash
-# z klasyfikatorem (config.yaml na tej gałęzi: classifier.enabled: true, ocr.enabled: true)
-uv run --extra ocr python -m src.runners.dev clips/KLIP.mp4 --out out/on
+# z klasyfikatorem (config.yaml na tej gałęzi: classifier.enabled: true)
+uv run python -m src.runners.dev clips/KLIP.mp4 --out out/on
 
 # bez: w config.yaml ustaw classifier: enabled: false, potem
 uv run python -m src.runners.dev clips/KLIP.mp4 --out out/off

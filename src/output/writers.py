@@ -23,13 +23,16 @@ class JsonlWriter:
 
     def __init__(self, path: str | Path) -> None:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self._f = open(path, "w", encoding="utf-8")
+        # Line-buffered: every frame reaches disk even if the process ends abruptly
+        # (gst-launch does not finalise the embedded Python of gvapython).
+        self._f = open(path, "w", encoding="utf-8", buffering=1)
 
     def write(self, record: dict[str, Any]) -> None:
         self._f.write(json.dumps(record, separators=(",", ":")) + "\n")
 
     def close(self) -> None:
-        self._f.close()
+        if not self._f.closed:
+            self._f.close()
 
     def __enter__(self) -> JsonlWriter:
         return self

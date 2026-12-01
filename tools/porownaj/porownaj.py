@@ -34,8 +34,10 @@ from pathlib import Path
 import cv2
 
 HERE = Path(__file__).resolve().parent
+# Default set: every positive clip + only these 2 negatives (night + day). --wszystkie = every clip.
+NEGATIVES = ["neg_uk_road_rage_night_dashcam", "neg_uk_red_light_day_dashcam"]
 QUICK = ["pos_pl_koszalin_ambulance", "pos_uk_catford_police", "pos_us_fdny_ambulance", "pos_uk_police_night",
-         "pos_us_exeter_ambulance_night_dashcam", "neg_uk_road_rage_night_dashcam", "neg_uk_red_light_day_dashcam"]
+         "pos_us_exeter_ambulance_night_dashcam", *NEGATIVES]
 
 
 # ---------------------------------------------------------------- versions
@@ -52,12 +54,19 @@ def resolve(repo: Path, spec: str) -> str | None:
 
 
 def link_or_copy(src: Path, dst: Path) -> None:
+    """Share models/ with the repo instead of copying (models/clip_b32 alone is ~170 MB)."""
     if dst.exists():
         return
-    if src.is_dir() and os.name == "nt":
-        r = subprocess.run(["cmd", "/c", "mklink", "/J", str(dst), str(src)], capture_output=True)
-        if r.returncode == 0:
+    try:
+        if os.name == "nt":
+            if src.is_dir() and subprocess.run(["cmd", "/c", "mklink", "/J", str(dst), str(src)],
+                                               capture_output=True).returncode == 0:
+                return  # directory junction: no admin rights needed
+        else:
+            os.symlink(src, dst, target_is_directory=src.is_dir())  # macOS / Linux
             return
+    except OSError:
+        pass
     (shutil.copytree if src.is_dir() else shutil.copy2)(src, dst)
 
 
@@ -253,8 +262,10 @@ def main() -> int:
     ap.add_argument("a", help="wersja A: gałąź / commit / '.' / folder")
     ap.add_argument("b", help="wersja B")
     ap.add_argument("--repo", type=Path, default=Path.cwd(), help="repo projektu (domyślnie bieżący folder)")
-    ap.add_argument("--clips", nargs="*", help="klipy (pliki lub wzorce, np. clips/pos_*.mp4); domyślnie wszystkie z clips/")
-    ap.add_argument("--szybko", action="store_true", help=f"tylko {len(QUICK)} reprezentatywnych klipów")
+    ap.add_argument("--clips", nargs="*", help="klipy (pliki lub wzorce, np. clips/pos_*.mp4); "
+                    "domyślnie wszystkie pozytywne z clips/ + 2 negatywne")
+    ap.add_argument("--szybko", action="store_true", help=f"tylko {len(QUICK)} klipów (5 pozytywnych + 2 negatywne)")
+    ap.add_argument("--wszystkie", action="store_true", help="wszystkie klipy z clips/, łącznie ze wszystkimi negatywnymi")
     ap.add_argument("--config-a"), ap.add_argument("--config-b")
     ap.add_argument("--device", help="CPU / GPU / NPU / AUTO (dla obu wersji)")
     ap.add_argument("--out", type=Path, help="folder wyników (domyślnie ../porownania obok repo)")
@@ -273,6 +284,8 @@ def main() -> int:
         clips = sorted((repo / "clips").glob("*.mp4"))
         if a.szybko:
             clips = [c for c in clips if c.stem in QUICK]
+        elif not a.wszystkie:
+            clips = [c for c in clips if c.stem.lower().startswith("pos") or c.stem in NEGATIVES]
     clips = [c.resolve() for c in clips if c.exists()]
     if not clips:
         raise SystemExit("Nie znaleziono klipów")
@@ -317,8 +330,12 @@ def main() -> int:
     (cmp_dir / "data.js").write_text("window.DATA = " + json.dumps(data, ensure_ascii=False) + ";\n", encoding="utf-8")
     shutil.copy(HERE / "viewer.html", cmp_dir / "index.html")
     print(f"\nGotowe w {time.time() - t_all:.0f} s: {cmp_dir / 'index.html'}")
-    if not a.bez_otwierania and os.name == "nt":
-        os.startfile(cmp_dir / "index.html")
+    if not a.bez_otwierania:
+        page = cmp_dir / "index.html"
+        if os.name == "nt":
+            os.startfile(page)
+        else:  # macOS: open, Linux: xdg-open
+            subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", str(page)], check=False)
     return 0
 
 

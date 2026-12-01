@@ -68,10 +68,47 @@ class EmergencyClassifier:
         self.is_emergency = np.array(meta["emergency"], dtype=bool)
         self.text = np.load(d / "text_embeds.npy")
         self.model = ov.Core().compile_model(str(d / "image_encoder.xml"), cfg.device)
+        self._reqs: list[ov.InferRequest] = []  # request pool for submit()
+        self._busy: set[ov.InferRequest] = set()
 
     def embed(self, frame: np.ndarray, box: Box) -> np.ndarray:
         crop = square_crop(frame, box, self.cfg.crop_pad)
         return self.model(preprocess(crop, self.size, self.mean, self.std))[0]
+
+    # --- asynchronous use (classifier.async_clip): the NPU/GPU runs while the CPU goes on ---
+    def submit(self, frame: np.ndarray, boxes: list[Box]) -> list:
+        """Start CLIP on each box without waiting. Returns a job for ready() / collect()."""
+        job = []
+        free = [r for r in self._reqs if r not in self._busy]
+        for b in boxes:
+            if min(b[2] - b[0], b[3] - b[1]) < self.cfg.min_box_px:
+                job.append(None)
+                continue
+            req = free.pop() if free else self.model.create_infer_request()
+            if req not in self._reqs:
+                self._reqs.append(req)
+            self._busy.add(req)
+            x = preprocess(square_crop(frame, b, self.cfg.crop_pad), self.size, self.mean, self.std)
+            req.start_async({0: x})
+            job.append(req)
+        return job
+
+    @staticmethod
+    def ready(job: list) -> bool:
+        return all(r is None or r.wait_for(0) for r in job)
+
+    def collect(self, job: list) -> list[float | None]:
+        out: list[float | None] = []
+        for r in job:
+            if r is None:
+                out.append(None)
+                continue
+            r.wait()
+            emb = r.get_output_tensor(0).data.copy()
+            self._busy.discard(r)
+            p = emergency_probability(emb, self.text, self.is_emergency, self.logit_scale)
+            out.append(float(p[0]))
+        return out
 
     def __call__(self, frame: np.ndarray, boxes: list[Box]) -> list[float | None]:
         out: list[float | None] = []

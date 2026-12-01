@@ -4,6 +4,7 @@
 #   ./setup_intel.sh            # check + offer fixes (asks before anything that needs sudo)
 #   ./setup_intel.sh --yes      # apply the fixes without asking
 #   ./setup_intel.sh --no-smoke # skip the test run on one clip
+#   ./setup_intel.sh --no-bench # skip the speed test of pipeline variants (queues, nireq, va pre-processing)
 #
 # Then: ./run_on_intel.sh       (uses the device split this script saved in .intel_devices)
 #
@@ -18,10 +19,13 @@ cd "$REPO"
 IMAGE="${IMAGE:-emergency-dls}"
 YES=0
 SMOKE=1
+BENCH=1
+SMOKE_OK=0
 for a in "$@"; do
   case "$a" in
     --yes|-y) YES=1 ;;
     --no-smoke) SMOKE=0 ;;
+    --no-bench) BENCH=0 ;;
     -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
   esac
 done
@@ -228,6 +232,7 @@ if [[ $SMOKE -eq 1 ]] && docker image inspect "$IMAGE" >/dev/null 2>&1 && (( n_c
     if [[ -s "out/setup_check/${name}_annotated.mp4" && $lines -gt 0 ]]; then
       fps=$(grep -o 'FpsCounter(overall[^)]*): total=[0-9.]*' out/setup_check.log | tail -1 | grep -o '[0-9.]*$')
       ok "video + $lines JSONL lines written, pipeline FPS ${fps:-?}"
+      SMOKE_OK=1
       python3 - "out/setup_check/$name.jsonl" <<'PY' && ok "JSONL schema valid" || bad "JSONL schema errors"
 import json, sys
 bad = 0
@@ -247,6 +252,36 @@ PY
     bad "test run failed: see out/setup_check.log"; tail -8 out/setup_check.log | sed 's/^/         | /'
     info "try: ./run.sh $clip --devices cpu   (to tell a device problem from a code problem)"
   fi
+fi
+
+# ---------------------------------------------------------------- speed of pipeline variants
+# Same detections in every variant (only threading / inference settings change); keep the fastest.
+if [[ $BENCH -eq 1 && $SMOKE_OK -eq 1 ]]; then
+  section "Speed test: pipeline variants on $(basename "$clip")"
+  base_flags="$(grep -v '^#' .intel_devices | head -1)"
+  fps_of() {  # last pipeline FPS reported by the callback (falls back to gvafpscounter)
+    local f; f=$(grep -o 'pipeline [0-9.]* FPS' "$1" | tail -1 | grep -o '[0-9.]*')
+    [[ -n "$f" ]] || f=$(grep -o 'FpsCounter(overall[^)]*): total=[0-9.]*' "$1" | tail -1 | grep -o '[0-9.]*$')
+    echo "${f:-0}"
+  }
+  best_extra=""; best_fps=0
+  for extra in "" "--no-queue" "--nireq 2" "--nireq 4" "--preproc va" "--nireq 2 --preproc va"; do
+    log="out/bench_$(tr ' -' '__' <<<"${extra:-default}").log"
+    # shellcheck disable=SC2086
+    ./run.sh "$clip" --out out/bench $base_flags $extra >"$log" 2>&1
+    f=$(fps_of "$log")
+    printf '         %-26s %6s FPS\n' "${extra:-queues (default)}" "$f"
+    if awk "BEGIN{exit !($f > $best_fps)}"; then best_fps=$f; best_extra="$extra"; fi
+  done
+  slowest_cb=$(grep -o 'total [0-9.]* ms/frame' out/setup_check.log | tail -1)
+  [[ -n "$slowest_cb" ]] && info "Python callback: $slowest_cb (if ~1000/FPS, the CPU callback is the bottleneck)"
+  if [[ -n "$best_extra" && "$best_extra" != "--no-queue" ]]; then
+    sed -i "s|^--decode.*|$base_flags $best_extra|" .intel_devices
+    ok "fastest: ${best_extra} (${best_fps} FPS), added to .intel_devices"
+  else
+    ok "fastest: default settings (${best_fps} FPS)"
+  fi
+  rm -rf out/bench
 fi
 
 # ---------------------------------------------------------------- player

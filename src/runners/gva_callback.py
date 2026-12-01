@@ -16,6 +16,7 @@ the Intel GPU; this callback runs, per frame, on the CPU:
 from __future__ import annotations
 
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -55,6 +56,7 @@ class EmergencyCallback:
         self.meter = FpsMeter()
         self.pipeline_fps: float | None = None
         self.idx = 0
+        self._t = [0.0, 0.0, 0.0, 0]  # prep / decide / draw seconds, vehicles (for _timing)
         self._seen: set[tuple[str, int]] = set()
         self.use_our_tracker = tracker == "ours"
         self.tracker: IouTracker | None = None  # created on the first frame (needs the frame size)
@@ -97,6 +99,7 @@ class EmergencyCallback:
         return boxes, ids
 
     def process_frame(self, frame) -> bool:  # frame: gstgva.VideoFrame
+        t0 = time.perf_counter()
         boxes, ids = self._vehicles(frame)
         with frame.data() as data:  # writable BGRx view of the original frame
             h, w = data.shape[:2]
@@ -107,11 +110,13 @@ class EmergencyCallback:
             siren = self.listener.heard_at((self.idx + 1) / self.fps) if self.listener else False
 
             bgr = cv2.cvtColor(data, cv2.COLOR_BGRA2BGR)
+            t1 = time.perf_counter()
             if self.decider is not None:
                 result = self.decider.step(bgr, boxes, ids, siren=siren)
             else:
                 result = analyze_frame(bgr, boxes, ids, self.state, self.fps, self.cfg.flash, siren=siren)
                 prune(self.state, self.cfg.tracker.max_missed_frames)
+            t2 = time.perf_counter()
             self.writer.write(build_record(result))
 
             # Same overlay as the dev runner (alert boxes, lightbars, banner, FPS, p_emerg).
@@ -123,7 +128,21 @@ class EmergencyCallback:
         # In a streaming pipeline, steady-state callback rate == end-to-end throughput.
         self.pipeline_fps = self.meter.tick()
         self.idx += 1
+        self._timing(t0, t1, t2, time.perf_counter(), len(boxes))
         return True
+
+    def _timing(self, t0: float, t1: float, t2: float, t3: float, n: int) -> None:
+        """Where the CPU time of the callback goes; printed every 150 frames. If 'total' is
+        close to 1000 / pipeline FPS, the Python callback is the bottleneck, not the iGPU/NPU."""
+        acc = self._t
+        acc[0] += t1 - t0; acc[1] += t2 - t1; acc[2] += t3 - t2; acc[3] += n
+        if self.idx % 150 == 0:
+            k = 1000.0 / 150
+            print(f"[callback] frames {self.idx - 149}-{self.idx}: prep {acc[0] * k:.1f} ms  "
+                  f"decide {acc[1] * k:.1f} ms  draw+json {acc[2] * k:.1f} ms  "
+                  f"total {(acc[0] + acc[1] + acc[2]) * k:.1f} ms/frame  vehicles {acc[3] / 150:.1f}  "
+                  f"pipeline {self.pipeline_fps or 0:.1f} FPS", flush=True)
+            self._t = [0.0, 0.0, 0.0, 0]
 
     def __del__(self) -> None:
         self.writer.close()

@@ -32,3 +32,11 @@ def test_callback_overrides_change_model_devices() -> None:
     cfg = _apply_overrides(Config(), {"classifier.device": "NPU", "siren.device": "GPU"})
     assert cfg.classifier.device == "NPU" and cfg.siren.device == "GPU"
     assert cfg.detector == Config().detector  # untouched sections stay as they were
+
+
+def test_queues_split_the_pipeline_into_threads() -> None:
+    args = (Path("a.mp4"), Path("out"), CFG, 30.0, "ours", False, "GPU", "va", "NPU", "CPU", "vah264enc", 0, "")
+    with_q = build_pipeline(*args, queues=True).split(" ! ")
+    without = build_pipeline(*args, queues=False).split(" ! ")
+    assert with_q.count("queue") == 3 and "queue" not in without
+    assert with_q.index("queue") < with_q.index(next(e for e in with_q if e.startswith("gvadetect")))

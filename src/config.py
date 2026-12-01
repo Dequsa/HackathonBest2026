@@ -149,6 +149,8 @@ class ClassifierConfig:
     spill_exempt_p: float = 1.01       # vehicles with p >= this skip the spill check
     min_reads_high: int = 1           # CLIP reads before a track may count as 'high' (1 = off; one-off spikes)
     interval_frames: int = 10  # re-classify a suspect track every N frames
+    async_clip: bool = False  # run CLIP without waiting; results used from the next frame on
+    red_skip_low: bool = False  # skip the red pass for vehicles CLIP already rated 'low'
     ema: float = 0.5  # weight of the newest p in the per-track running average
     suspect_swing_frac: float = 0.5  # classify a track once its light swing >= this * flash.min_swing
     show_scores: bool = True  # draw p_emergency next to classified vehicles

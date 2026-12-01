@@ -55,12 +55,15 @@ def _decode(mode: str) -> tuple[list[str], list[str]]:
 def build_pipeline(video: Path, out_dir: Path, config: Path, fps: float,
                    tracker: str = "ours", watermark: bool = False, device: str | None = None,
                    decode: str = "auto", clip_device: str | None = None, siren_device: str | None = None,
-                   encoder: str = "vah264enc", nireq: int = 0, preproc: str = "") -> str:
+                   encoder: str = "vah264enc", nireq: int = 0, preproc: str = "",
+                   queues: bool = True) -> str:
     """tracker="ours": our Kalman tracker in the callback (gvadetect must run every frame,
     since the callback can't tell skipped frames from frames without vehicles).
     tracker="gvatrack": Intel's tracker, honours detector.inference_interval.
     watermark: also draw every gvadetect box (debug); the callback draws the alerts itself.
-    device / clip_device / siren_device: None keeps config.yaml's device for that model."""
+    device / clip_device / siren_device: None keeps config.yaml's device for that model.
+    queues: a queue (own thread) between decode, detection, the Python callback and encoding,
+    so the iGPU decodes / detects the next frames while the CPU runs the callback."""
     cfg = load_config(config)
     d = cfg.detector
     interval = 1 if tracker == "ours" else d.inference_interval
@@ -76,13 +79,17 @@ def build_pipeline(video: Path, out_dir: Path, config: Path, fps: float,
         detect += f" pre-process-backend={preproc}"
     enc = SW_ENCODER if encoder == "sw" else encoder
     pre, post = _decode(decode)
+    q = ["queue"] if queues else []
     return " ! ".join([
         f"filesrc location={shlex.quote(str(video))}",
         *pre,
+        *q,
         detect,
         *(["gvatrack tracking-type=short-term-imageless"] if tracker == "gvatrack" else []),
+        *q,
         *post,
         f"gvapython module={CALLBACK} class=EmergencyCallback kwarg={shlex.quote(kwarg)}",
+        *q,
         "gvafpscounter",
         *(["gvawatermark"] if watermark else []),
         "videoconvert",
@@ -113,6 +120,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--encoder", help="vah264enc (iGPU), sw (openh264enc) or any GStreamer H.264 encoder")
     p.add_argument("--nireq", type=int, default=0, help="parallel inference requests in gvadetect (0 = default)")
     p.add_argument("--preproc", default="", help="gvadetect pre-process-backend, e.g. va / va-surface-sharing / opencv")
+    p.add_argument("--no-queue", action="store_true",
+                   help="no queues between stages (all in one thread; for comparing FPS)")
     a = p.parse_args(argv)
 
     decode, det, clip, siren, enc = PRESETS[a.devices]
@@ -128,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
 
     a.out.mkdir(parents=True, exist_ok=True)
     pipeline = build_pipeline(a.video, a.out, a.config, fps, a.tracker, a.watermark, det,
-                              decode, clip, siren, enc, a.nireq, a.preproc)
+                              decode, clip, siren, enc, a.nireq, a.preproc, not a.no_queue)
     print(f"devices: decode={decode} yolo={det or 'config'} clip={clip or 'config'} "
           f"siren={siren or 'config'} encode={enc}", flush=True)
     if a.print:

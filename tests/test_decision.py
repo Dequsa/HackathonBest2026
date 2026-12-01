@@ -216,3 +216,28 @@ def test_next_to_dominant_weak_dropped_strong_kept() -> None:
     d.cc = replace(d.cc, dominant_penalty=0.35, dominant_gap=0.25)
     kept = {v.track_id for v in d._suppress_next_to_dominant([police, van, second])}
     assert kept == {1, 3}
+
+
+class FakeAsyncClassifier(FakeClassifier):
+    """Like the real CLIP classifier's submit / ready / collect: result one frame later."""
+
+    def submit(self, frame: np.ndarray, boxes: list) -> list:
+        self.calls += 1
+        return [[self.p, 0] for _ in boxes]
+
+    @staticmethod
+    def ready(job: list) -> bool:
+        for j in job:
+            j[1] += 1
+        return all(j[1] >= 2 for j in job)
+
+    def collect(self, job: list) -> list:
+        return [j[0] for j in job]
+
+
+def test_async_clip_still_alerts() -> None:
+    cfg = Config()
+    cfg = replace(cfg, classifier=replace(cfg.classifier, enabled=True, async_clip=True))
+    d = EmergencyDecider(cfg, FPS, classifier=FakeAsyncClassifier(0.9))
+    res = [d.step(f, [CAR], [1]) for f in blink(BLUE)]
+    assert res[-1].emergency_active

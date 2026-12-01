@@ -181,7 +181,7 @@ classifier:
 # CLIP doesn't already rate as emergency; ~170 ms per read on an i5 CPU, so at most
 # max_per_frame reads per frame and max_attempts per vehicle.
 ocr:
-  enabled: true
+  enabled: false           # off: not measured to help on real clips (CLIP already reads big lettering); candidate for removal
   model_dir: models/ocr    # PP-OCRv6 det + rec (+ unused cls) ONNX, run by OpenVINO
   det_side_len: 640        # longest side fed to the text detector (480: faster, less detail)
   min_box_px: 80           # vehicle boxes smaller than this are unreadable -> skipped

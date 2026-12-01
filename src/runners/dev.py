@@ -40,7 +40,7 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
     writer = cv2.VideoWriter(str(out_video), cv2.VideoWriter_fourcc(*"mp4v"), src_fps, (w, h))
 
     detector = YoloDetector(det_cfg)
-    tracker = IouTracker(cfg.tracker)
+    tracker = IouTracker(cfg.tracker, frame_size=(w, h))  # predicted boxes stay inside the frame
     state = FlashState()
     decider = None
     if cfg.classifier.enabled:  # flash x CLIP "is it an emergency vehicle?" (src/classify/decision.py)

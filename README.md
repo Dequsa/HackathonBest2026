@@ -39,7 +39,7 @@ python -m src.runners.dls clips/input.mp4 --out out/
 src/flash/       pure detection logic (HSV mask, blobs, temporal decision), shared by both runners
 src/classify/    CLIP emergency-vehicle classifier, OCR of lettering, final alert decision (dev runner)
 src/detect/      OpenVINO YOLO wrapper (dev runner)
-src/tracking.py  IoU tracker (dev runner; DL Streamer uses gvatrack)
+src/tracking.py  IoU tracker + Kalman motion prediction (dev runner; DL Streamer uses gvatrack), see docs/kalman-tracking.md
 src/output/      JSON schema + JSONL writer + video annotation
 src/runners/     dev.py (OpenCV + OpenVINO), dls.py + gva_callback.py (DL Streamer)
 config.yaml      every threshold

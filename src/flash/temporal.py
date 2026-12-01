@@ -58,8 +58,12 @@ def decide(
     right: Sequence[float],
     fps: float,
     cfg: FlashConfig,
+    siren: bool = False,
 ) -> FlashVerdict:
+    """Flashing verdict for one track. `siren` (heard on the audio track) lowers the
+    required cycle count and adds a confidence bonus; it cannot make a still light flash."""
     n = len(scores)
+    min_cycles = min(cfg.min_cycles, cfg.siren_min_cycles) if siren else cfg.min_cycles
     if n < cfg.min_samples:
         return FlashVerdict(False, 0.0, 0.0, 0.0, 0.0, 0.0)
 
@@ -73,16 +77,18 @@ def decide(
     hz = cycles / duration if duration > 0 else 0.0
     corr = lr_correlation(left, right)
 
-    if swing < cfg.min_swing or cycles < cfg.min_cycles or not (cfg.min_hz <= hz <= cfg.max_hz):
+    if swing < cfg.min_swing or cycles < min_cycles or not (cfg.min_hz <= hz <= cfg.max_hz):
         return FlashVerdict(False, 0.0, swing, cycles, hz, corr)
 
     # Base confidence: half from swing strength, half from cycle count (each saturates at 1).
     swing_part = min(1.0, swing / (cfg.swing_saturation * cfg.min_swing))
-    cycle_part = min(1.0, cycles / (cfg.min_cycles + 1))
+    cycle_part = min(1.0, cycles / (min_cycles + 1))
     conf = 0.5 * swing_part + 0.5 * cycle_part
     if corr <= cfg.antiphase_corr:
         conf += cfg.antiphase_bonus
     elif corr >= cfg.hazard_sync_corr:
         conf -= cfg.hazard_sync_penalty
+    if siren:
+        conf += cfg.siren_conf_bonus
     conf = float(np.clip(conf, 0.0, 1.0))
     return FlashVerdict(conf >= cfg.min_confidence, conf, swing, cycles, hz, corr)

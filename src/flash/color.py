@@ -36,9 +36,10 @@ def _hue_range(h: np.ndarray, lo_hi: tuple[int, int]) -> np.ndarray:
     return (h >= lo_hi[0]) & (h <= lo_hi[1])
 
 
-def emergency_color_mask(roi_bgr: np.ndarray, cfg: FlashConfig) -> np.ndarray:
+def emergency_color_mask(roi_bgr: np.ndarray, cfg: FlashConfig, red: bool | None = None) -> np.ndarray:
     """Pixels that look like a lit emergency light, dilated. Returns uint8 0/255.
 
+    `red` overrides cfg.use_red (e.g. red allowed only while a siren is heard).
     Two ways to qualify:
     - strongly saturated blue (or red) and bright: lights at night or up close;
     - blue channel clearly above red and green and bright: daylight LEDs that the
@@ -47,7 +48,8 @@ def emergency_color_mask(roi_bgr: np.ndarray, cfg: FlashConfig) -> np.ndarray:
     hsv = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2HSV)
     h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
     hue_ok = _hue_range(h, cfg.blue_hue)
-    if cfg.use_red:
+    use_red = cfg.use_red if red is None else red
+    if use_red:
         hue_ok |= _hue_range(h, cfg.red_hue_low) | _hue_range(h, cfg.red_hue_high)
     lit = hue_ok & (s >= cfg.sat_min) & (v >= cfg.val_min)
 

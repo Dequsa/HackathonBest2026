@@ -70,6 +70,10 @@ class FlashConfig:
     # logo or a dashcam timestamp overlay that would otherwise look like lights.
     ignore_regions: tuple[tuple[float, float, float, float], ...] = ()
     exclusive_ownership: bool = True
+    # While a siren is heard (audio can only lower the bar, never raise it):
+    siren_min_cycles: float = 1.5    # replaces min_cycles -> earlier alert
+    siren_enables_red: bool = True   # count red lights too (US red/blue, red-only fire trucks)
+    siren_conf_bonus: float = 0.1    # added to the confidence of vehicles that already flash
 
 
 @dataclass(frozen=True)
@@ -79,6 +83,25 @@ class OutputConfig:
 
 
 @dataclass(frozen=True)
+class AudioConfig:
+    enabled: bool = True
+    sample_rate: int = 16000   # decoded mono rate; sirens sit well below 8 kHz
+    window_s: float = 0.975    # audio handed to each frame, ending at its timestamp (YAMNet input)
+
+
+@dataclass(frozen=True)
+class SirenConfig:
+    enabled: bool = True
+    model_xml: str = "models/yamnet/yamnet.xml"
+    labels_csv: str = "models/yamnet/yamnet_class_map.csv"
+    device: str = "CPU"
+    # AudioSet display names whose scores count as "siren" (max over them).
+    classes: tuple[str, ...] = ("Siren", "Police car (siren)", "Ambulance (siren)",
+                                "Fire engine, fire truck (siren)", "Emergency vehicle")
+    hop_s: float = 0.5           # run the classifier this often
+    on_threshold: float = 0.25   # score at or above -> siren heard
+    off_threshold: float = 0.12  # stays heard until the score drops below this ...
+    hold_s: float = 2.0          # ... and hold_s has passed since the last score above on_threshold
 class ClassifierConfig:
     """Zero-shot CLIP 'is this an emergency-services vehicle?' classifier (scripts/export_clip.py)."""
 
@@ -130,6 +153,8 @@ class Config:
     tracker: TrackerConfig = field(default_factory=TrackerConfig)
     flash: FlashConfig = field(default_factory=FlashConfig)
     output: OutputConfig = field(default_factory=OutputConfig)
+    audio: AudioConfig = field(default_factory=AudioConfig)
+    siren: SirenConfig = field(default_factory=SirenConfig)
     classifier: ClassifierConfig = field(default_factory=ClassifierConfig)
     ocr: OcrConfig = field(default_factory=OcrConfig)
 
@@ -154,6 +179,8 @@ def load_config(path: str | Path = "config.yaml") -> Config:
         tracker=_build(TrackerConfig, raw.get("tracker")),
         flash=_build(FlashConfig, raw.get("flash")),
         output=_build(OutputConfig, raw.get("output")),
+        audio=_build(AudioConfig, raw.get("audio")),
+        siren=_build(SirenConfig, raw.get("siren")),
         classifier=_build(ClassifierConfig, raw.get("classifier")),
         ocr=_build(OcrConfig, raw.get("ocr")),
     )

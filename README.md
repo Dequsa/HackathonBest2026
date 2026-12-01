@@ -13,6 +13,7 @@ The YOLO11n models (OpenVINO INT8 + FP16) are in `models/`, so no PyTorch is nee
 
 Outputs: `out/<name>_annotated.mp4` (with whole-pipeline FPS overlay) and `out/<name>.jsonl` (one record per frame).
 
+**Audio (optional):** if the clip has an audio track and `ffmpeg` is installed, YAMNet listens for sirens every 0.5 s. A heard siren only lowers the bar for vehicles that already flash (fewer cycles needed, red lights allowed, small confidence bonus); it never raises an alert by itself. Without audio the pipeline behaves exactly as before. Check a clip's audio with `python -m src.audio clips/input.mp4`.
 ### Emergency-vehicle classifier (CLIP + optional OCR)
 
 Alerts are gated on "is it an emergency-services vehicle?" and red lights count for those vehicles
@@ -37,6 +38,9 @@ python -m src.runners.dls clips/input.mp4 --out out/
 
 ```
 src/flash/       pure detection logic (HSV mask, blobs, temporal decision), shared by both runners
+src/detect/      OpenVINO wrappers: YOLO vehicles, YAMNet siren score
+src/audio/       audio decode (ffmpeg), siren hysteresis, SirenListener for the runners
+src/tracking.py  IoU tracker (dev runner; DL Streamer uses gvatrack)
 src/classify/    CLIP emergency-vehicle classifier, OCR of lettering, final alert decision (dev runner)
 src/detect/      OpenVINO YOLO wrapper (dev runner)
 src/tracking.py  IoU tracker + Kalman motion prediction (dev runner; DL Streamer uses gvatrack), see docs/kalman-tracking.md

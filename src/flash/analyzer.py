@@ -62,6 +62,7 @@ class FrameResult:
     emergency_active: bool
     vehicles: list[VehicleResult]  # flashing vehicles only
     all_tracks: list[VehicleResult]  # every analysed track (for debug drawing)
+    siren: bool = False  # siren heard on the audio track this frame (overlay only, not in JSON)
 
 
 def _new_history(fps: float, cfg: FlashConfig) -> TrackHistory:
@@ -86,8 +87,13 @@ def analyze_frame(
     state: FlashState,
     fps: float,
     cfg: FlashConfig,
+    siren: bool = False,
 ) -> FrameResult:
+    """`siren`: a siren is heard on the audio track right now. It lowers the bar for
+    vehicles that already flash (fewer cycles, red allowed, confidence bonus) but never
+    flags a vehicle by itself, so a video without audio behaves exactly as before."""
     idx = state.frame_idx
+    red = cfg.use_red or (siren and cfg.siren_enables_red)
     alert_hold = int(round(cfg.alert_hold_s * fps))
     lightbar_hold = int(round(cfg.lightbar_hold_s * fps))
     results: list[VehicleResult] = []
@@ -103,7 +109,7 @@ def analyze_frame(
         # Test colours at full resolution, then shrink the mask: shrinking the image
         # first averages a thin (2-3 px) light bar with the roof and hides it.
         x0, y0, x1, y1 = band
-        native = emergency_color_mask(frame[y0:y1, x0:x1], cfg)
+        native = emergency_color_mask(frame[y0:y1, x0:x1], cfg, red=red)
         blank_ignored(native, band, frame.shape, cfg.ignore_regions)
         if cfg.exclusive_ownership:
             blank_other_vehicles(native, band, box, [b for b, t in zip(boxes, track_ids) if t != tid])
@@ -124,7 +130,7 @@ def analyze_frame(
                 hist.lightbar_roi, hist.lightbar_frame = lb, idx
         hist.rois.append(roi)
 
-        verdict = decide(hist.scores, hist.left, hist.right, fps, cfg)
+        verdict = decide(hist.scores, hist.left, hist.right, fps, cfg, siren=siren)
         if verdict.flashing:
             hist.flash_frame, hist.flash_conf = idx, verdict.confidence
         active = hist.flash_frame is not None and idx - hist.flash_frame <= alert_hold
@@ -138,7 +144,7 @@ def analyze_frame(
 
     state.frame_idx += 1
     reported = [r for r in results if r.active]
-    return FrameResult(bool(reported), reported, results)
+    return FrameResult(bool(reported), reported, results, siren)
 
 
 def prune(state: FlashState, max_missed_frames: int) -> None:

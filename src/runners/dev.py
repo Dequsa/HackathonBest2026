@@ -12,6 +12,7 @@ from pathlib import Path
 
 import cv2
 
+from src.audio.listener import open_siren_listener
 from src.config import load_config
 from src.detect.yolo import YoloDetector
 from src.flash import FlashState, analyze_frame, prune
@@ -40,7 +41,12 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
     writer = cv2.VideoWriter(str(out_video), cv2.VideoWriter_fourcc(*"mp4v"), src_fps, (w, h))
 
     detector = YoloDetector(det_cfg)
-    tracker = IouTracker(cfg.tracker, frame_size=(w, h))  # predicted boxes stay inside the frame
+
+    listener, siren_status = open_siren_listener(video, cfg)
+    print(siren_status)
+    siren_frames = 0
+
+    tracker = IouTracker(cfg.tracker)
     state = FlashState()
     decider = None
     if cfg.classifier.enabled:  # flash x CLIP "is it an emergency vehicle?" (src/classify/decision.py)
@@ -63,6 +69,12 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
             else:
                 boxes, ids = tracker.predict()
 
+            # Audio up to the end of this frame -> is a siren heard? (False if no audio)
+            siren = listener.heard_at((idx + 1) / src_fps) if listener else False
+            siren_frames += siren
+
+            result = analyze_frame(frame, boxes, ids, state, src_fps, cfg.flash, siren=siren)
+            prune(state, cfg.tracker.max_missed_frames)
             if decider is not None:
                 result = decider.step(frame, boxes, ids)
             else:
@@ -86,7 +98,10 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
 
     cap.release()
     writer.release()
-    print(f"frames={idx} alert_frames={alerts} first_alert_frame={first_alert} last_fps={fps or 0:.1f}")
+    if listener:
+        listener.close()
+    print(f"frames={idx} alert_frames={alerts} first_alert_frame={first_alert} "
+          f"siren_frames={siren_frames} last_fps={fps or 0:.1f}")
     print(f"video: {out_video}\njsonl: {out_json}")
     return 0
 

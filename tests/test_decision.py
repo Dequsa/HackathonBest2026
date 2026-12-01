@@ -113,6 +113,15 @@ def test_red_disabled_by_config() -> None:
     assert not any(r.emergency_active for r in res)
 
 
+def test_siren_reaches_the_classifier_path() -> None:
+    cfg = Config()
+    cfg = replace(cfg, classifier=replace(cfg.classifier, enabled=True), ocr=replace(cfg.ocr, enabled=False))
+    d = EmergencyDecider(cfg, FPS, classifier=FakeClassifier(0.9))
+    frames = blink(BLUE)
+    assert d.step(frames[0], [CAR], [1], siren=True).siren  # overlay + flash logic see it
+    assert not d.step(frames[1], [CAR], [1]).siren
+
+
 def test_unknown_vehicle_keeps_old_blue_behaviour() -> None:
     res, _ = run(blink(BLUE), p=None)
     assert res[-1].emergency_active

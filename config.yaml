@@ -39,6 +39,8 @@ flash:
   # as lit when blue exceeds both red and green by this much and is bright enough.
   blue_excess_min: 30
   blue_excess_val_min: 150
+  blue_excess_contrast_min: 40  # ...and must stand out from its surroundings (top-hat), or blue sky
+                                #    reflected in glass/paint counts (test clips: reflection 16-34, real bar 40-215)
   dilate_px: 2
   use_red: false           # PL/EU: blue only. Red-only flashing is suspicious.
 

@@ -73,12 +73,11 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
             siren = listener.heard_at((idx + 1) / src_fps) if listener else False
             siren_frames += siren
 
-            result = analyze_frame(frame, boxes, ids, state, src_fps, cfg.flash, siren=siren)
-            prune(state, cfg.tracker.max_missed_frames)
+            # Exactly one analysis per frame: the classifier path runs its own (blue and red).
             if decider is not None:
-                result = decider.step(frame, boxes, ids)
+                result = decider.step(frame, boxes, ids, siren=siren)
             else:
-                result = analyze_frame(frame, boxes, ids, state, src_fps, cfg.flash)
+                result = analyze_frame(frame, boxes, ids, state, src_fps, cfg.flash, siren=siren)
                 prune(state, cfg.tracker.max_missed_frames)
 
             record = build_record(result)

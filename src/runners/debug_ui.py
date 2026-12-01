@@ -27,7 +27,8 @@ import numpy as np
 from src.config import Config, load_config
 from src.detect.yolo import Detection, YoloDetector
 from src.flash import FlashState, FrameResult, VehicleResult, analyze_frame, prune
-from src.flash.color import blank_ignored, blank_other_vehicles, bright_mask, emergency_color_mask, roof_band
+from src.flash.color import (blank_ignored, blank_other_vehicles, bright_mask, emergency_color_mask, roof_band,
+                             scene_brightness)
 from src.fps import FpsMeter
 from src.tracking import IouTracker
 
@@ -169,7 +170,7 @@ class Viewer:
 
     def scene_brightness(self) -> float:
         """Same measure the analyzer uses to skip the bright check in daylight."""
-        return float(cv2.resize(self.frame, (64, 36), interpolation=cv2.INTER_AREA).max(axis=2).mean())
+        return scene_brightness(self.frame)
 
     def lit_now(self, v: VehicleResult) -> float:
         hist = self.state.tracks.get(v.track_id)

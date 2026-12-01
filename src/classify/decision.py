@@ -95,13 +95,15 @@ class EmergencyDecider:
         self.frame_idx = 0
         self._last_tracks: list[VehicleResult] = []
 
-    def step(self, frame: np.ndarray, boxes: Sequence[Box], track_ids: Sequence[int]) -> FrameResult:
+    def step(self, frame: np.ndarray, boxes: Sequence[Box], track_ids: Sequence[int],
+             siren: bool = False) -> FrameResult:
+        """`siren`: heard on the audio track this frame; lowers the bar for flashing vehicles."""
         max_missed = self.cfg.tracker.max_missed_frames
-        blue = analyze_frame(frame, boxes, track_ids, self.blue_state, self.fps, self.blue_cfg)
+        blue = analyze_frame(frame, boxes, track_ids, self.blue_state, self.fps, self.blue_cfg, siren=siren)
         prune(self.blue_state, max_missed)
         red_by_id: dict[int, VehicleResult] = {}
         if self.red_state is not None:
-            red = analyze_frame(frame, boxes, track_ids, self.red_state, self.fps, self.red_cfg)
+            red = analyze_frame(frame, boxes, track_ids, self.red_state, self.fps, self.red_cfg, siren=siren)
             prune(self.red_state, max_missed)
             red_by_id = {v.track_id: v for v in red.all_tracks}
 
@@ -119,7 +121,7 @@ class EmergencyDecider:
                 del cache[tid]
         self.frame_idx += 1
         self._last_tracks = blue.all_tracks
-        return FrameResult(bool(reported), reported, blue.all_tracks)
+        return FrameResult(bool(reported), reported, blue.all_tracks, siren)
 
     def _classify_suspects(
         self, frame: np.ndarray, tracks: list[VehicleResult], red_by_id: dict[int, VehicleResult]

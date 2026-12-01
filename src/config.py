@@ -45,6 +45,7 @@ class FlashConfig:
     val_min: int = 170
     blue_excess_min: int = 30
     blue_excess_val_min: int = 150
+    blue_excess_contrast_min: int = 40
     dilate_px: int = 2
     use_red: bool = False
     diff_lag_frames: int = 2

@@ -267,6 +267,26 @@ def test_bright_check_can_be_switched_off(cfg: FlashConfig) -> None:
     assert not results[-1].emergency_active  # grille lights are outside the roof band
 
 
+def test_scene_brightness_ignores_letterbox_bars() -> None:
+    from src.flash.color import scene_brightness
+
+    day = np.full((360, 640, 3), 170, np.uint8)
+    boxed = np.zeros((1280, 720, 3), np.uint8)  # portrait video, landscape picture in the middle
+    boxed[440:840] = 170
+    assert abs(scene_brightness(boxed) - scene_brightness(day)) < 5  # still daylight, not "dark"
+    assert scene_brightness(np.zeros((360, 640, 3), np.uint8)) == 0.0
+
+
+def test_pale_blue_reflection_is_not_a_light(cfg: FlashConfig) -> None:
+    from src.flash.color import emergency_color_mask
+
+    roi = np.full((40, 120, 3), (150, 150, 150), np.uint8)  # silver roof in daylight
+    roi[5:30, 10:110] = (185, 150, 140)  # large pale-blue sky reflection in the rear window
+    assert emergency_color_mask(roi, cfg).sum() == 0
+    roi[14:17, 40:80] = (250, 210, 190)  # a thin pale-blue LED that stands out
+    assert emergency_color_mask(roi, cfg)[14:17, 40:80].all()
+
+
 def test_count_transitions() -> None:
     assert count_transitions([0, 1, 0, 1, 0], 0.6, 0.4) == 4
     assert count_transitions([0.5] * 10, 0.6, 0.4) == 0

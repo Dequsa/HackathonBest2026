@@ -24,6 +24,7 @@ from src.flash.color import (
     emergency_color_mask,
     extract_roi,
     roof_band,
+    scene_brightness,
 )
 from src.flash.temporal import FlashVerdict, decide
 
@@ -126,8 +127,8 @@ def analyze_frame(
     red = cfg.use_red or (siren and cfg.siren_enables_red)
     # The bright check targets lights blown out to white, which happens in dark scenes;
     # in daylight it mostly picks up reflections of the real lights on nearby cars.
-    scene_brightness = float(cv2.resize(frame, (64, 36), interpolation=cv2.INTER_AREA).max(axis=2).mean())
-    bright_on = cfg.bright_check and scene_brightness <= cfg.bright_max_scene_brightness
+    brightness = scene_brightness(frame)  # ignores black letterbox bars
+    bright_on = cfg.bright_check and brightness <= cfg.bright_max_scene_brightness
     alert_hold = int(round(cfg.alert_hold_s * fps))
     lightbar_hold = int(round(cfg.lightbar_hold_s * fps))
     results: list[VehicleResult] = []

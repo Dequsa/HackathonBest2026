@@ -36,6 +36,26 @@ def _hue_range(h: np.ndarray, lo_hi: tuple[int, int]) -> np.ndarray:
     return (h >= lo_hi[0]) & (h <= lo_hi[1])
 
 
+def _spot_contrast(v: np.ndarray, spot_frac: float) -> np.ndarray:
+    """White top-hat: how much brighter each pixel is than its surroundings, for spots
+    smaller than spot_frac of the crop (large bright areas like paint or sky give ~0)."""
+    k = max(3, int(round(min(v.shape) * spot_frac)) | 1)
+    return cv2.morphologyEx(v, cv2.MORPH_TOPHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+
+
+def scene_brightness(frame: np.ndarray, black_max: int = 20) -> float:
+    """Mean brightness (max of B, G, R) of the picture, ignoring black letterbox bars.
+
+    Portrait phone videos often hold landscape footage between black bars; counting the
+    bars makes a daylight scene look dark.
+    """
+    small = cv2.resize(frame, (64, 64), interpolation=cv2.INTER_AREA).max(axis=2)
+    rows = small.max(axis=1) > black_max
+    cols = small.max(axis=0) > black_max
+    picture = small[rows][:, cols]
+    return float(picture.mean()) if picture.size else 0.0
+
+
 def emergency_color_mask(roi_bgr: np.ndarray, cfg: FlashConfig, red: bool | None = None) -> np.ndarray:
     """Pixels that look like a lit emergency light, dilated. Returns uint8 0/255.
 
@@ -55,7 +75,12 @@ def emergency_color_mask(roi_bgr: np.ndarray, cfg: FlashConfig, red: bool | None
 
     b = roi_bgr[..., 0].astype(np.int16)
     rg_max = np.maximum(roi_bgr[..., 1], roi_bgr[..., 2]).astype(np.int16)
-    lit |= ((b - rg_max) >= cfg.blue_excess_min) & (b >= cfg.blue_excess_val_min)
+    pale = ((b - rg_max) >= cfg.blue_excess_min) & (b >= cfg.blue_excess_val_min)
+    if cfg.blue_excess_contrast_min > 0 and pale.any():
+        # A lit LED stands out from what's around it; blue sky reflected in glass or paint doesn't.
+        lit |= pale & (_spot_contrast(v, cfg.bright_spot_frac) >= cfg.blue_excess_contrast_min)
+    else:
+        lit |= pale
 
     mask = lit.astype(np.uint8) * 255
     if cfg.dilate_px > 0:
@@ -75,8 +100,7 @@ def bright_mask(crop_bgr: np.ndarray, cfg: FlashConfig) -> np.ndarray:
     """
     hsv = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2HSV)
     s, v = hsv[..., 1], hsv[..., 2]
-    k = max(3, int(round(min(v.shape) * cfg.bright_spot_frac)) | 1)
-    tophat = cv2.morphologyEx(v, cv2.MORPH_TOPHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    tophat = _spot_contrast(v, cfg.bright_spot_frac)
     bright = (v >= cfg.bright_val_min) & (s <= cfg.bright_sat_max) & (tophat >= cfg.bright_contrast_min)
     return bright.astype(np.uint8) * 255
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Sequence
+
 import cv2
 import numpy as np
 
@@ -35,13 +37,25 @@ def _hue_range(h: np.ndarray, lo_hi: tuple[int, int]) -> np.ndarray:
 
 
 def emergency_color_mask(roi_bgr: np.ndarray, cfg: FlashConfig) -> np.ndarray:
-    """Bright, saturated blue (and optionally red) pixels, dilated. Returns uint8 0/255."""
+    """Pixels that look like a lit emergency light, dilated. Returns uint8 0/255.
+
+    Two ways to qualify:
+    - strongly saturated blue (or red) and bright: lights at night or up close;
+    - blue channel clearly above red and green and bright: daylight LEDs that the
+      camera washes out to a pale bluish white, which fail the saturation test.
+    """
     hsv = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2HSV)
     h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
     hue_ok = _hue_range(h, cfg.blue_hue)
     if cfg.use_red:
         hue_ok |= _hue_range(h, cfg.red_hue_low) | _hue_range(h, cfg.red_hue_high)
-    mask = (hue_ok & (s >= cfg.sat_min) & (v >= cfg.val_min)).astype(np.uint8) * 255
+    lit = hue_ok & (s >= cfg.sat_min) & (v >= cfg.val_min)
+
+    b = roi_bgr[..., 0].astype(np.int16)
+    rg_max = np.maximum(roi_bgr[..., 1], roi_bgr[..., 2]).astype(np.int16)
+    lit |= ((b - rg_max) >= cfg.blue_excess_min) & (b >= cfg.blue_excess_val_min)
+
+    mask = lit.astype(np.uint8) * 255
     if cfg.dilate_px > 0:
         k = 2 * cfg.dilate_px + 1
         mask = cv2.dilate(mask, np.ones((k, k), np.uint8))
@@ -53,3 +67,15 @@ def change_mask(roi_bgr: np.ndarray, past_roi_bgr: np.ndarray, cfg: FlashConfig)
     v_now = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2HSV)[..., 2]
     v_past = cv2.cvtColor(past_roi_bgr, cv2.COLOR_BGR2HSV)[..., 2]
     return (cv2.absdiff(v_now, v_past) >= cfg.diff_threshold).astype(np.uint8) * 255
+
+
+def blank_ignored(mask: np.ndarray, band: Box, frame_shape: tuple[int, ...],
+                  regions: Sequence[tuple[float, float, float, float]]) -> None:
+    """Zero the parts of a band's mask that fall inside ignored screen regions (in place)."""
+    h, w = frame_shape[:2]
+    bx0, by0, bx1, by1 = band
+    for fx0, fy0, fx1, fy1 in regions:
+        ix0, iy0 = max(bx0, int(fx0 * w)), max(by0, int(fy0 * h))
+        ix1, iy1 = min(bx1, int(np.ceil(fx1 * w))), min(by1, int(np.ceil(fy1 * h)))
+        if ix0 < ix1 and iy0 < iy1:
+            mask[iy0 - by0 : iy1 - by0, ix0 - bx0 : ix1 - bx0] = 0

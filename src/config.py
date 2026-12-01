@@ -37,6 +37,8 @@ class FlashConfig:
     red_hue_high: tuple[int, int] = (172, 179)
     sat_min: int = 120
     val_min: int = 170
+    blue_excess_min: int = 30
+    blue_excess_val_min: int = 150
     dilate_px: int = 2
     use_red: bool = False
     diff_lag_frames: int = 2
@@ -44,7 +46,7 @@ class FlashConfig:
     min_blob_area: int = 4
     window_s: float = 1.0
     min_samples: int = 8
-    min_swing: float = 0.04
+    min_swing: float = 0.01
     min_cycles: int = 2
     min_hz: float = 1.0
     max_hz: float = 6.0
@@ -58,6 +60,9 @@ class FlashConfig:
     min_confidence: float = 0.5
     alert_hold_s: float = 1.0
     lightbar_hold_s: float = 0.5
+    # Screen areas to ignore, as (x0, y0, x1, y1) fractions of the frame, e.g. a channel
+    # logo or a dashcam timestamp overlay that would otherwise look like lights.
+    ignore_regions: tuple[tuple[float, float, float, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -80,8 +85,11 @@ def _build(cls: type, raw: dict[str, Any] | None) -> Any:
     unknown = set(raw) - known
     if unknown:
         raise ValueError(f"Unknown keys for {cls.__name__}: {sorted(unknown)}")
-    # YAML lists -> tuples so the dataclasses stay hashable/immutable
-    return cls(**{k: tuple(v) if isinstance(v, list) else v for k, v in raw.items()})
+    # YAML lists -> tuples (nested too) so the dataclasses stay hashable/immutable
+    def freeze(v: Any) -> Any:
+        return tuple(freeze(x) for x in v) if isinstance(v, list) else v
+
+    return cls(**{k: freeze(v) for k, v in raw.items()})
 
 
 def load_config(path: str | Path = "config.yaml") -> Config:

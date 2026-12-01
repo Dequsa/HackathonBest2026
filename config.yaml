@@ -26,6 +26,10 @@ flash:
   red_hue_high: [172, 179]
   sat_min: 120
   val_min: 170
+  # Daylight LEDs often come out pale bluish-white (low saturation). Also count a pixel
+  # as lit when blue exceeds both red and green by this much and is bright enough.
+  blue_excess_min: 30
+  blue_excess_val_min: 150
   dilate_px: 2
   use_red: false           # PL/EU: blue only. Red-only flashing is suspicious.
 
@@ -39,7 +43,7 @@ flash:
   # Temporal decision
   window_s: 1.0
   min_samples: 8
-  min_swing: 0.04          # max - min of lit fraction within the window
+  min_swing: 0.01          # max - min of lit fraction within the window (a thin bar at 360p is ~2% of the roof band)
   min_cycles: 2            # full on/off cycles (TTAL vs FP trade-off)
   min_hz: 1.0
   max_hz: 6.0
@@ -55,6 +59,10 @@ flash:
   # Stability (output only; doesn't delay the first alert)
   alert_hold_s: 1.0        # keep a vehicle flagged this long after its last flashing verdict
   lightbar_hold_s: 0.5     # keep showing the lightbar box this long after the lights were last seen
+
+  # Screen areas to ignore, [x0, y0, x1, y1] as fractions of the frame (logos, timestamp
+  # overlays). Keep empty for the real dashcam test; set per clip with --ignore-region.
+  ignore_regions: []
 
 output:
   fps_overlay: true

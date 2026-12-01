@@ -15,7 +15,7 @@ import numpy as np
 
 from src.config import FlashConfig
 from src.flash.blobs import blobs_bbox, roi_to_frame
-from src.flash.color import Box, change_mask, emergency_color_mask, extract_roi, roof_band
+from src.flash.color import Box, blank_ignored, change_mask, emergency_color_mask, extract_roi, roof_band
 from src.flash.temporal import FlashVerdict, decide
 
 
@@ -66,8 +66,9 @@ def _new_history(fps: float, cfg: FlashConfig) -> TrackHistory:
     )
 
 
-def _lit_fraction(mask: np.ndarray) -> float:
-    return float(np.count_nonzero(mask)) / mask.size
+def _coverage(mask: np.ndarray) -> float:
+    """Share of the original (full-resolution) pixels that are lit, from an area-resized mask."""
+    return float(mask.mean()) / 255.0
 
 
 def analyze_frame(
@@ -91,11 +92,17 @@ def analyze_frame(
         hist.last_frame = idx
 
         roi = extract_roi(frame, band, cfg)
-        color = emergency_color_mask(roi, cfg)
-        half = color.shape[1] // 2
-        hist.scores.append(_lit_fraction(color))
-        hist.left.append(_lit_fraction(color[:, :half]))
-        hist.right.append(_lit_fraction(color[:, half:]))
+        # Test colours at full resolution, then shrink the mask: shrinking the image
+        # first averages a thin (2-3 px) light bar with the roof and hides it.
+        x0, y0, x1, y1 = band
+        native = emergency_color_mask(frame[y0:y1, x0:x1], cfg)
+        blank_ignored(native, band, frame.shape, cfg.ignore_regions)
+        coverage = cv2.resize(native, cfg.roi_size, interpolation=cv2.INTER_AREA)  # 0-255 = lit share
+        color = np.where(coverage > 0, 255, 0).astype(np.uint8)
+        half = coverage.shape[1] // 2
+        hist.scores.append(_coverage(coverage))
+        hist.left.append(_coverage(coverage[:, :half]))
+        hist.right.append(_coverage(coverage[:, half:]))
 
         # Lightbar = coloured pixels that also changed recently (drops static blue).
         # rois[0] is exactly diff_lag_frames old once the deque is full.

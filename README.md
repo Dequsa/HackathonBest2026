@@ -41,11 +41,14 @@ Debug viewer keys: space play/pause, `.` step, click a vehicle, `d b m w l` laye
 
 ## Intel box (Ubuntu + DL Streamer, Docker)
 
-One command builds the image, runs every clip in `clips/`, prints a summary and plays each
-annotated video (`mpv` / `ffplay` / `vlc` on the host):
+Two commands. `setup_intel.sh` checks the laptop (Docker, iGPU / NPU drivers and access,
+models, clips), builds the image, compiles YOLO / CLIP / YAMNet on GPU / NPU / CPU, does a test run
+on one clip and saves the device split that works to `.intel_devices`. `run_on_intel.sh` then
+runs every clip in `clips/`, prints a summary and plays each annotated video:
 
 ```bash
-./run_on_intel.sh                       # devices split: decode/YOLO/encode iGPU, CLIP NPU, siren CPU
+./setup_intel.sh                        # check + fix (asks before sudo); --yes: no questions
+./run_on_intel.sh                       # all clips with the saved split (default: iGPU / NPU / CPU)
 ./run_on_intel.sh --devices cpu         # presets: split | gpu | cpu | config (= config.yaml)
 ./run_on_intel.sh --clip-device GPU clips/pos_uk*.mp4   # override one stage, chosen clips
 ./run_on_intel.sh --play end            # play after all clips; --play none: no playback

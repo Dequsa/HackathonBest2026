@@ -9,7 +9,8 @@
 #   ./run_on_intel.sh --play none             # no playback, just results
 #   ./run_on_intel.sh --build                 # force an image rebuild first
 #
-# Default split: decode + YOLO + encode on the iGPU, CLIP on the NPU, siren + flash logic on the CPU.
+# Devices: the split saved by ./setup_intel.sh (.intel_devices) if present, else --devices split
+# (decode + YOLO + encode on the iGPU, CLIP on the NPU, siren + flash logic on the CPU).
 # Results: out/intel_<date>/<clip>_annotated.mp4, <clip>.jsonl, <clip>.log and summary.txt.
 set -uo pipefail
 
@@ -19,7 +20,7 @@ IMAGE="${IMAGE:-emergency-dls}"
 OUT="out/intel_$(date +%Y%m%d_%H%M)"
 PLAY="each"
 BUILD=0
-DEVICES="split"
+DEVICES=""
 clips=()
 flags=()
 
@@ -29,7 +30,7 @@ while [[ $# -gt 0 ]]; do
     --out) OUT="$2"; shift 2 ;;
     --build) BUILD=1; shift ;;
     --devices) DEVICES="$2"; shift 2 ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     --*) flags+=("$1"); if [[ $# -gt 1 && "$2" != --* && ! -f "$2" ]]; then flags+=("$2"); shift; fi; shift ;;
     *) clips+=("$1"); shift ;;
   esac
@@ -79,8 +80,18 @@ play() {
   esac
 }
 
+# Device flags: explicit --devices > split saved by setup_intel.sh > the "split" preset
+dev_flags=()
+if [[ -n "$DEVICES" ]]; then
+  dev_flags=(--devices "$DEVICES")
+elif [[ -s .intel_devices ]]; then
+  read -r -a dev_flags < <(grep -v '^#' .intel_devices | head -1)
+else
+  dev_flags=(--devices split)
+fi
+
 mkdir -p "$OUT"
-echo "== ${#clips[@]} clips -> $OUT  (devices: $DEVICES ${flags[*]-})"
+echo "== ${#clips[@]} clips -> $OUT  (devices: ${dev_flags[*]} ${flags[*]-})"
 videos=()
 i=0
 for clip in "${clips[@]}"; do
@@ -88,7 +99,7 @@ for clip in "${clips[@]}"; do
   name="$(basename "${clip%.mp4}")"
   echo "[$i/${#clips[@]}] $name"
   start=$(date +%s)
-  ./run.sh "$clip" --out "$OUT" --devices "$DEVICES" ${flags[@]+"${flags[@]}"} > "$OUT/$name.log" 2>&1
+  ./run.sh "$clip" --out "$OUT" "${dev_flags[@]}" ${flags[@]+"${flags[@]}"} > "$OUT/$name.log" 2>&1
   rc=$?
   secs=$(( $(date +%s) - start ))
   fps=$(grep -o 'FpsCounter(overall[^)]*): total=[0-9.]*' "$OUT/$name.log" | tail -1 | grep -o '[0-9.]*$')

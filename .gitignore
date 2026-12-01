@@ -27,3 +27,6 @@ models/*
 .DS_Store
 .idea/
 .vscode/
+
+# device split picked by setup_intel.sh on the Intel laptop
+.intel_devices

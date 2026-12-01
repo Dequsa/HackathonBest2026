@@ -41,6 +41,7 @@ class EmergencyCallback:
         self.meter = FpsMeter()
         self.pipeline_fps: float | None = None
         self.idx = 0
+        self._seen: set[tuple[str, int]] = set()
         self.use_our_tracker = tracker == "ours"
         self.tracker: IouTracker | None = None  # created on the first frame (needs the frame size)
 
@@ -57,10 +58,24 @@ class EmergencyCallback:
             self.listener, status = open_siren_listener(video, self.cfg)
             print(status, flush=True)
 
+    def _is_vehicle(self, roi) -> bool:
+        """By label name, or by COCO class id when the IR carries no label names."""
+        label = roi.label() or ""
+        try:
+            label_id = int(roi.label_id())
+        except Exception:  # older gstgva without label_id()
+            label_id = -1
+        if (label, label_id) not in self._seen:  # log what gvadetect delivers (first frames)
+            self._seen.add((label, label_id))
+            print(f"[gva] detection label={label!r} label_id={label_id}", file=sys.stderr, flush=True)
+        if label:
+            return label in VEHICLE_LABELS
+        return label_id in self.cfg.detector.class_ids
+
     def _vehicles(self, frame) -> tuple[list[tuple[int, int, int, int]], list[int]]:
         boxes, ids = [], []
         for roi in frame.regions():
-            if roi.label() not in VEHICLE_LABELS:
+            if not self._is_vehicle(roi):
                 continue
             r = roi.rect()
             boxes.append((int(r.x), int(r.y), int(r.x + r.w), int(r.y + r.h)))

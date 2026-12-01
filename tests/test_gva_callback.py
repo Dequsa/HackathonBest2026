@@ -37,6 +37,16 @@ class Roi:
     def object_id(self):
         return self._oid
 
+    def label_id(self):
+        return {"car": 2, "person": 0}.get(self._label, 2)
+
+
+class UnlabelledRoi(Roi):
+    """IR without label names: gvadetect gives label '' and only the class id."""
+
+    def label(self):
+        return ""
+
 
 class Frame:
     def __init__(self, bgrx, rois):
@@ -97,6 +107,15 @@ def test_our_tracker_bridges_missing_detections(tmp_path: Path) -> None:
     run(cb, n=60, drop=range(40, 45))  # gvadetect misses the car for 5 frames
     recs = [json.loads(line) for line in out.read_text().splitlines()]
     assert all(r["emergency_active"] for r in recs[40:45])  # coasted: alert kept
+
+
+def test_vehicles_recognised_by_class_id_without_labels(tmp_path: Path) -> None:
+    cb = EmergencyCallback(config(tmp_path, classifier=False), str(tmp_path / "x.jsonl"), FPS)
+    fr = Frame(bgrx(True), [UnlabelledRoi(CAR), UnlabelledRoi((0, 0, 9, 9), label="person")])
+    fr.rois[1].label_id = lambda: 0  # person
+    boxes, _ = cb._vehicles(fr)
+    assert boxes == [CAR]
+    cb.writer.close()
 
 
 @pytest.mark.skipif(not (ROOT / "models/clip_b32/image_encoder.xml").exists(), reason="CLIP not exported")

@@ -27,3 +27,6 @@ models/*
 .DS_Store
 .idea/
 .vscode/
+
+# Training data cut from the clips (not committed, regenerate with scripts/probe_extract.py)
+datasets/

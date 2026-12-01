@@ -69,6 +69,29 @@ flash:
   # boxes go to the nearer vehicle (box reaching lower in the frame).
   exclusive_ownership: true
 
+  # Audio fusion: while a siren is heard, the bar for vehicles that flash is lowered.
+  # Audio never creates an alert or a box on its own.
+  siren_min_cycles: 1.5    # replaces min_cycles while a siren is heard -> earlier alert
+  siren_enables_red: true  # count red lights too while a siren is heard (overrides use_red)
+  siren_conf_bonus: 0.1    # added to the confidence of flashing vehicles
+
+audio:
+  enabled: true            # used only if the file has an audio track and ffmpeg is installed
+  sample_rate: 16000       # decoded mono rate (Hz)
+  window_s: 0.975          # seconds of audio per classifier run (YAMNet takes 15600 samples)
+
+siren:
+  enabled: true            # needs models/yamnet (python scripts/export_yamnet.py) and audio
+  model_xml: models/yamnet/yamnet.xml
+  labels_csv: models/yamnet/yamnet_class_map.csv
+  device: CPU              # CPU | GPU | NPU; tiny model (~3 ms on CPU), keep it off YOLO's device
+  classes: ["Siren", "Police car (siren)", "Ambulance (siren)",
+            "Fire engine, fire truck (siren)", "Emergency vehicle"]
+  hop_s: 0.5               # run YAMNet this often
+  on_threshold: 0.25       # siren score at or above -> siren heard
+  off_threshold: 0.12      # heard until the score falls below this ...
+  hold_s: 2.0              # ... and this long has passed since the last strong score
+
 output:
   fps_overlay: true
   draw_all_tracks: false

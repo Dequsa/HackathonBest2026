@@ -56,3 +56,5 @@ def annotate(frame: np.ndarray, result: FrameResult, fps: float | None, draw_all
                 RED if result.emergency_active else WHITE, 2)
     if fps is not None:
         cv2.putText(frame, f"Pipeline FPS: {fps:.1f}", (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.7, WHITE, 2)
+    if result.siren:
+        cv2.putText(frame, "SIREN HEARD", (10, 90), cv2.FONT_HERSHEY_SIMPLEX, 0.7, BLUE, 2)

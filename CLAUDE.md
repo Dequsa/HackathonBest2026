@@ -113,7 +113,7 @@ src/
     dls.py        # DL Streamer pipeline, Intel Linux only
     gva_callback.py  # gvapython entry point, calls src/flash
   output/         # JSON writer, video annotation
-models/           # OpenVINO IR files (.xml/.bin); don't commit large weights
+models/           # OpenVINO IR files (.xml/.bin); the small YOLO11n IR is committed, don't commit large weights
 clips/            # test videos (gitignored)
 config.yaml       # thresholds, hue ranges, window sizes, devices
 tests/

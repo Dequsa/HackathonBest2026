@@ -55,6 +55,8 @@ class FlashConfig:
     hazard_sync_corr: float = 0.7
     hazard_sync_penalty: float = 0.3
     min_confidence: float = 0.5
+    alert_hold_s: float = 1.0
+    lightbar_hold_s: float = 0.5
 
 
 @dataclass(frozen=True)

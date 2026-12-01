@@ -42,7 +42,7 @@ def annotate(frame: np.ndarray, result: FrameResult, fps: float | None, draw_all
     """Draw boxes, lightbars and the FPS overlay in place."""
     if draw_all_tracks:
         for v in result.all_tracks:
-            if not v.verdict.flashing:
+            if not v.active:
                 cv2.rectangle(frame, v.box[:2], v.box[2:], GREY, 1)
     for v in result.vehicles:
         cv2.rectangle(frame, v.box[:2], v.box[2:], RED, 2)

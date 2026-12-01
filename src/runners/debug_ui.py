@@ -30,6 +30,7 @@ from src.flash import FlashState, FrameResult, VehicleResult, analyze_frame, pru
 from src.flash.color import (blank_ignored, blank_other_vehicles, bright_mask, emergency_color_mask, roof_band,
                              scene_brightness)
 from src.fps import FpsMeter
+from src.scenecut import SceneCut
 from src.tracking import IouTracker
 
 WIN = "akcja-spucha debug"
@@ -70,6 +71,7 @@ class Viewer:
 
     def reset(self) -> None:
         self.tracker = IouTracker(self.cfg.tracker, frame_size=self.frame_wh)
+        self.cuts, self.cut_pending = SceneCut(self.cfg.tracker), False
         self.state, self.meter = FlashState(), FpsMeter()
         self.dets: list[Detection] = []
         self.idx = int(self.cap.get(cv2.CAP_PROP_POS_FRAMES))
@@ -80,9 +82,11 @@ class Viewer:
         if not ok:
             return False
         self.frame = frame
+        self.cut_pending |= self.cuts.step(frame)
         if (self.idx - self.warm_from) % self.cfg.detector.inference_interval == 0:
             self.dets = self.detector(frame)
-            boxes, ids = self.tracker.update([d.box for d in self.dets])
+            boxes, ids = self.tracker.update([d.box for d in self.dets], cut=self.cut_pending)
+            self.cut_pending = False
         else:
             boxes, ids = self.tracker.predict()
         self.result: FrameResult = analyze_frame(frame, boxes, ids, self.state, self.fps, self.cfg.flash)

@@ -94,10 +94,16 @@ class IouTracker:
     _tracks: dict[int, _Track] = field(default_factory=dict)
     _next_id: int = 1
 
-    def update(self, detections: Sequence[Box]) -> tuple[list[Box], list[int]]:
-        """Match detections to tracks. Returns (boxes, track_ids) for live tracks."""
+    def update(self, detections: Sequence[Box], cut: bool = False) -> tuple[list[Box], list[int]]:
+        """Match detections to tracks. Returns (boxes, track_ids) for live tracks.
+
+        cut: the video cut to a new shot since the last update (src/scenecut.py). If no track
+        still overlaps a detection, every track is dropped, so the new shot's vehicles get new
+        IDs instead of inheriting an old vehicle's flash history and CLIP score."""
         self._advance()
         dets = [tuple(d) for d in detections]
+        if cut and not any(iou(t.box, d) >= self.cfg.iou_match for t in self._tracks.values() for d in dets):
+            self._tracks.clear()
         pairs = sorted(
             ((iou(t.box, d), tid, di) for tid, t in self._tracks.items() for di, d in enumerate(dets)),
             reverse=True,

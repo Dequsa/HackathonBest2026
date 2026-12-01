@@ -31,6 +31,7 @@ sys.path.insert(0, str(ROOT))
 
 from src.config import Config, load_config  # noqa: E402
 from src.flash import analyze_frame, prune, FlashState  # noqa: E402
+from src.scenecut import SceneCut  # noqa: E402
 from src.tracking import IouTracker  # noqa: E402
 
 
@@ -92,7 +93,7 @@ def run_clip(clip: Path, cfg: Config) -> dict:
     cap = cv2.VideoCapture(str(clip))
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     w, h = int(cap.get(3)), int(cap.get(4))
-    tracker = IouTracker(cfg.tracker, frame_size=(w, h))
+    tracker, cuts = IouTracker(cfg.tracker, frame_size=(w, h)), SceneCut(cfg.tracker)
     decider = state = None
     if cfg.classifier.enabled:
         from src.classify.decision import EmergencyDecider
@@ -104,7 +105,7 @@ def run_clip(clip: Path, cfg: Config) -> dict:
         ok, frame = cap.read()
         if not ok:
             break
-        boxes, ids = tracker.update(dets)
+        boxes, ids = tracker.update(dets, cut=cuts.step(frame))
         if decider is not None:
             r = decider.step(frame, boxes, ids)
         else:

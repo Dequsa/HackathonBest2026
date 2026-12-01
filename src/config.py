@@ -31,6 +31,11 @@ class TrackerConfig:
     reassoc_dist: float = 0.5  # 2nd pass: centre distance / box size to re-match (0 = off)
     kalman_pos_std: float = 0.05  # position noise as a fraction of box size
     kalman_vel_std: float = 0.00625  # velocity noise (per frame) as a fraction of box size
+    # Hard cut in an edited video (src/scenecut.py): drop every track so the new shot starts
+    # with fresh IDs instead of inheriting flash history / CLIP scores from the old one.
+    cut_max_response: float = 0.0  # phase correlation below this = picture jumped (0 = off)
+    cut_prev_min_response: float = 0.3  # ... and the frame pair before lined up at least this well
+    cut_width: int = 160  # frames are compared at this width
 
 
 @dataclass(frozen=True)

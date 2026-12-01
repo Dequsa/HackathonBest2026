@@ -39,9 +39,12 @@ def test_match_keyword(lines: list[str], expected: str | None) -> None:
 
 def test_reader_reads_rendered_word_and_mirrored_word() -> None:
     pytest.importorskip("rapidocr")
-    from src.classify.ocr import TextReader
+    from src.classify.ocr import TextReader, model_paths
 
-    reader = TextReader(OcrConfig(enabled=True, keywords=KW))
+    cfg = OcrConfig(enabled=True, keywords=KW)
+    if not all(p.is_file() for p in model_paths(cfg.model_dir).values()):
+        pytest.skip("OCR models not fetched: uv run python scripts/fetch_ocr_models.py")
+    reader = TextReader(cfg)
     frame = np.full((400, 800, 3), 220, np.uint8)
     cv2.putText(frame, "POLICJA", (120, 230), cv2.FONT_HERSHEY_DUPLEX, 3, (180, 60, 0), 6)
     assert reader(frame, (50, 100, 750, 330)) == "POLICJA"

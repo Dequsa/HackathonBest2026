@@ -14,12 +14,14 @@ def test_square_crop_is_square_and_centred() -> None:
     assert (crop == 255).all()
 
 
-def test_square_crop_pads_outside_frame_with_black() -> None:
-    frame = np.full((50, 50, 3), 200, np.uint8)
-    crop = square_crop(frame, (0, 0, 40, 20), pad=0.25)  # side 60, centred at (20, 10)
-    assert crop.shape == (60, 60, 3)
-    assert (crop[0, 0] == 0).all()  # top-left lies outside the frame
-    assert (crop[30, 30] == 200).all()  # centre is inside
+def test_square_crop_keeps_neighbours_out() -> None:
+    frame = np.full((100, 300, 3), 200, np.uint8)
+    frame[:, 200:] = 0  # a neighbouring vehicle to the right of a wide, low car
+    crop = square_crop(frame, (100, 40, 190, 70), pad=0.0)  # 90 x 30 box
+    assert crop.shape == (90, 90, 3)
+    assert (crop[30:60] == 200).all()  # the car itself, centred
+    assert (crop[:30] == 114).all() and (crop[60:] == 114).all()  # grey letterbox, not image
+    assert not (crop == 0).any()  # nothing of the neighbour
 
 
 def test_preprocess_shape_and_normalisation() -> None:

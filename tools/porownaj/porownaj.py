@@ -44,6 +44,13 @@ def git(repo: Path, *args: str, binary: bool = False):
     return out.stdout if binary else out.stdout.decode("utf-8", "replace").strip()
 
 
+def resolve(repo: Path, spec: str) -> str | None:
+    try:
+        return git(repo, "rev-parse", "--verify", "-q", spec + "^{commit}") or None
+    except subprocess.CalledProcessError:
+        return None
+
+
 def link_or_copy(src: Path, dst: Path) -> None:
     if dst.exists():
         return
@@ -72,7 +79,14 @@ class Version:
             self.label, self.subject = f"folder {self.dir.name}", str(self.dir)
             self.key += "_" + str(int(time.time()))  # folders are not cached
         else:
-            sha = git(repo, "rev-parse", "--verify", spec + "^{commit}")
+            sha = resolve(repo, spec)
+            if sha is None and resolve(repo, f"origin/{spec}"):  # branch exists only on GitHub
+                print(f"  {spec}: brak lokalnej gałęzi, używam origin/{spec}")
+                spec = self.spec = f"origin/{spec}"
+                sha = resolve(repo, spec)
+            if sha is None:
+                raise SystemExit(f"Nie znam wersji '{spec}': to nie gałąź, tag, commit ani folder z projektem. "
+                                 f"Zrób 'git fetch' i sprawdź nazwę ('git branch -a').")
             try:  # local branch behind GitHub? (easy to compare a stale main by mistake)
                 remote = git(repo, "rev-parse", "--verify", "-q", f"origin/{spec}^{{commit}}")
                 if remote and remote != sha:

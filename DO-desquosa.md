@@ -58,6 +58,38 @@ dla każdego klipu, plus krótko z obejrzenia `out/on/*_annotated.mp4`:
 
 Jeśli coś się wysypie, wklej proszę traceback.
 
+## 3. Tracker z filtrem Kalmana: czy ramka przetrwa zasłonięcie (drzewo, słup, inne auto)
+
+To jest **inna gałąź**: `feat/kalman-tracking` (wyszła z `main`, bez CLIP/OCR, żeby testować sam tracker).
+Nowy tracker przewiduje ruch pojazdu: gdy detektor go na chwilę zgubi, ramka jedzie dalej po
+przewidzianej trasie (do ~1 s) i pojazd zachowuje ID, więc historia migania i alarm nie znikają.
+
+```bash
+git checkout feat/kalman-tracking
+uv run python scripts/compare_trackers.py clips/*.mp4 --device GPU --video
+git checkout feat/emergency-classifier     # powrót
+```
+
+Skrypt puszcza detektor raz na klatkę i porównuje stary tracker (ramka stoi, trzyma 6 klatek)
+z nowym. Wynik zapisuje się do `out/compare_trackers.md`. **Proszę o cały ten plik.**
+
+Co znaczą kolumny (Kalman powinien mieć: więcej `alert frames`, ten sam `first alert`,
+mniej `track IDs` i `short tracks`):
+
+- `alert frames`: klatki z alarmem;
+- `first alert`: pierwsza klatka z alarmem;
+- `alert gaps`: ile razy alarm zgasł i wrócił;
+- `track IDs`: ile różnych ID (mniej = mniej gubienia i ponownego łapania tego samego pojazdu);
+- `short tracks`: ramki żyjące < 10 klatek (śmieci / urwane ślady);
+- `pred boxes/frame`: ramki pokazane z przewidywania, gdy detektor nie widział pojazdu.
+
+Z `--video` w `out/trackers/<klip>_old.mp4` i `<klip>_kalman.mp4` są nagrania do porównania:
+**zielona** ramka = wykryta, **pomarańczowa** z dopiskiem `pred` = przewidziana. Proszę zwrócić uwagę:
+
+- czy pomarańczowa ramka podąża za pojazdem za drzewem / słupem, czy „ucieka” w bok;
+- czy po wyjściu zza przeszkody pojazd ma to samo ID co przed;
+- czy nie zostają „duchy”: pomarańczowe ramki w miejscach, gdzie pojazdu już nie ma.
+
 ## Wyniki
 
 (tu wklej)

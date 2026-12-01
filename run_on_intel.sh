@@ -5,8 +5,8 @@
 #   ./run_on_intel.sh clips/pos_uk*.mp4       # only these clips
 #   ./run_on_intel.sh --devices cpu           # presets: split (default) | gpu | cpu | config
 #   ./run_on_intel.sh --clip-device GPU       # any src/runners/dls.py flag is passed through
-#   ./run_on_intel.sh --play end              # play videos after all clips (default: after each)
-#   ./run_on_intel.sh --play none             # no playback, just results
+#   ./run_on_intel.sh --play each             # play each video right after its clip
+#   ./run_on_intel.sh --play end              # play all videos at the end (default: no playback)
 #   ./run_on_intel.sh --build                 # force an image rebuild first
 #
 # Devices: the split saved by ./setup_intel.sh (.intel_devices) if present, else --devices split
@@ -18,7 +18,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$REPO"
 IMAGE="${IMAGE:-emergency-dls}"
 OUT="out/intel_$(date +%Y%m%d_%H%M)"
-PLAY="each"
+PLAY="none"
 BUILD=0
 DEVICES=""
 clips=()
@@ -129,3 +129,5 @@ EOF
 
 if [[ "$PLAY" == "end" ]]; then for v in "${videos[@]}"; do play "$v"; done; fi
 echo "== done: $OUT"
+echo "   watch a video:  ffplay \"$OUT/<clip>_annotated.mp4\""
+ls "$OUT"/*_annotated.mp4 2>/dev/null | sed 's/^/   /'

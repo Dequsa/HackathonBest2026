@@ -207,7 +207,7 @@ PY" 2>&1)"
   # Pick the split: YOLO on GPU if it works, CLIP on NPU (else GPU, else CPU), siren on CPU.
   works yolo GPU && DET="GPU"
   if works clip NPU; then CLIP="NPU"; elif works clip GPU; then CLIP="GPU"; fi
-  in_image "gst-inspect-1.0 vah264dec >/dev/null 2>&1" && [[ $DET == GPU ]] && DECODE="va"
+  DECODE="auto"  # decodebin3: uses the iGPU decoder when available (explicit va path hung)
   in_image "gst-inspect-1.0 vah264enc >/dev/null 2>&1" && [[ $DET == GPU ]] && ENCODER="vah264enc"
 fi
 

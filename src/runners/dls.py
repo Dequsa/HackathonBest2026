@@ -45,10 +45,10 @@ SW_ENCODER = "openh264enc"  # software H.264 encoder shipped with the DL Streame
 def _decode(mode: str) -> tuple[list[str], list[str]]:
     """(elements before gvadetect, elements between gvadetect and the Python callback)."""
     to_bgrx = "video/x-raw,format=BGRx"
-    if mode == "va":  # iGPU decoder; gvadetect reads the VA surfaces
-        # vapostproc -> NV12 in system memory, then videoconvert makes a fresh BGRx buffer: drawing
-        # straight into vapostproc's VA-backed buffers was lost (clean output video on the laptop).
-        return ["parsebin", "vah264dec"], ["vapostproc", "video/x-raw,format=NV12", "videoconvert", to_bgrx]
+    if mode == "va":
+        # Explicit vah264dec + vapostproc hung or lost the callback's drawing on the laptop;
+        # decodebin3 picks the iGPU decoder by itself when it is there, so "va" uses it too.
+        mode = "auto"
     if mode == "cpu":
         return ["parsebin", "avdec_h264"], ["videoconvert", to_bgrx]
     return ["decodebin3"], ["videoconvert", to_bgrx]  # auto: let GStreamer pick the decoder
@@ -77,7 +77,8 @@ def build_pipeline(video: Path, out_dir: Path, config: Path, fps: float,
               f"threshold={d.conf_threshold}")
     if nireq > 0:
         detect += f" nireq={nireq}"
-    if preproc:
+    if preproc and not (preproc.startswith("va") and decode in ("auto", "va")):
+        # va pre-processing needs VA surfaces; decodebin3 + videoconvert may hand system memory
         detect += f" pre-process-backend={preproc}"
     enc = SW_ENCODER if encoder == "sw" else encoder
     pre, post = _decode(decode)

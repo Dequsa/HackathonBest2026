@@ -107,6 +107,7 @@ class OcrConfig:
     """Optional lettering check (src/classify/ocr.py): a service word on the vehicle -> emergency."""
 
     enabled: bool = False
+    model_dir: str = "models/ocr"  # local PP-OCR ONNX files (scripts/fetch_ocr_models.py)
     det_side_len: int = 640  # longest side of the crop fed to the text detector
     min_box_px: int = 80  # shorter vehicle-box side below this -> text unreadable, skip
     min_text_score: float = 0.6  # drop OCR lines recognised with lower confidence

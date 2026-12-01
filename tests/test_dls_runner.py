@@ -24,7 +24,7 @@ def test_every_preset_builds_a_pipeline(preset: str) -> None:
 def test_split_preset_puts_stages_on_gpu_npu_cpu() -> None:
     p = build_pipeline(Path("a.mp4"), Path("out"), CFG, 30.0, "ours", False, *PRESETS["split"][1:2],
                        "va", "NPU", "CPU", "vah264enc")
-    assert "vah264dec" in p and "device=GPU" in p and "vah264enc" in p
+    assert "decodebin3" in p and "device=GPU" in p and "vah264enc" in p  # va decode goes through decodebin3
     assert '"classifier.device": "NPU"' in p and '"siren.device": "CPU"' in p
 
 

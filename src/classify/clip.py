@@ -70,6 +70,19 @@ class EmergencyClassifier:
         self.model = ov.Core().compile_model(str(d / "image_encoder.xml"), cfg.device)
         self._reqs: list[ov.InferRequest] = []  # request pool for submit()
         self._busy: set[ov.InferRequest] = set()
+        # Trained probe (scripts/probe_train.py): p = sigmoid(w . e/|e| + b) instead of the prompts.
+        self.probe: tuple[np.ndarray, float] | None = None
+        if cfg.probe:
+            z = np.load(cfg.probe)
+            self.probe = (z["w"].astype(np.float32), float(z["b"]))
+
+    def probability(self, image_embeds: np.ndarray) -> np.ndarray:
+        """(N, D) image embeddings -> (N,) p_emergency, from the trained probe or the prompts."""
+        if self.probe is not None:
+            w, b = self.probe
+            e = image_embeds / np.linalg.norm(image_embeds, axis=1, keepdims=True)
+            return 1.0 / (1.0 + np.exp(-(e @ w + b)))
+        return emergency_probability(image_embeds, self.text, self.is_emergency, self.logit_scale)
 
     def embed(self, frame: np.ndarray, box: Box) -> np.ndarray:
         crop = square_crop(frame, box, self.cfg.crop_pad)
@@ -106,7 +119,7 @@ class EmergencyClassifier:
             r.wait()
             emb = r.get_output_tensor(0).data.copy()
             self._busy.discard(r)
-            p = emergency_probability(emb, self.text, self.is_emergency, self.logit_scale)
+            p = self.probability(emb)
             out.append(float(p[0]))
         return out
 
@@ -116,6 +129,6 @@ class EmergencyClassifier:
             if min(b[2] - b[0], b[3] - b[1]) < self.cfg.min_box_px:
                 out.append(None)
                 continue
-            p = emergency_probability(self.embed(frame, b), self.text, self.is_emergency, self.logit_scale)
+            p = self.probability(self.embed(frame, b))
             out.append(float(p[0]))
         return out

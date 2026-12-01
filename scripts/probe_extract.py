@@ -3,6 +3,10 @@
     uv run python scripts/probe_extract.py              # all pos_/neg_ clips -> datasets/vehicle_crops/
     uv run python scripts/probe_extract.py --clips "clips/pos_uk_*.mp4"
 
+    # Unlabelled training videos (e.g. long compilations): YOLO on one frame per second, no tracking
+    uv run python scripts/probe_extract.py --sampled 1.0 --clips "$HOME/Desktop/clips/*.mp4" \
+        --out datasets/train_desktop
+
 Every vehicle track is followed with the pipeline's own tracker (YOLO boxes cached by
 scripts/eval_clips.py, IoU + Kalman, fresh IDs after hard cuts) and sampled every --every
 seconds while the detector really sees it (no coasted boxes) and its box is at least
@@ -119,6 +123,42 @@ def run_clip(clip: Path, cfg: Config, out: Path, every_s: float, max_per_track: 
     return rows, crops
 
 
+def run_sampled(clip: Path, cfg: Config, out: Path, every_s: float, min_side: int) -> list[dict]:
+    """YOLO on one frame every `every_s` seconds; every vehicle box with both sides >= min_side
+    becomes a crop. No tracking, so labels are per crop (grouped by look in the next steps)."""
+    from src.detect.yolo import YoloDetector
+
+    name = slug(clip.stem)
+    (out / "crops" / name).mkdir(parents=True, exist_ok=True)
+    det = YoloDetector(cfg.detector)
+    cap = cv2.VideoCapture(str(clip))
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    step = max(1, round(every_s * fps))
+    crops, i = [], -1
+    while True:
+        i += 1
+        if i % step:
+            if not cap.grab():  # skip without converting the frame
+                break
+            continue
+        ok, frame = cap.read()
+        if not ok:
+            break
+        for k, d in enumerate(det(frame)):
+            x0, y0, x1, y1 = d.box
+            if min(x1 - x0, y1 - y0) < min_side:
+                continue
+            crop = cv2.resize(square_crop(frame, d.box, cfg.classifier.crop_pad), (CROP, CROP),
+                              interpolation=cv2.INTER_CUBIC)
+            if crop.mean() < MIN_MEAN or crop.std() < MIN_STD:
+                continue
+            rel = f"crops/{name}/{i:06d}_{k:02d}.jpg"
+            cv2.imwrite(str(out / rel), crop, [cv2.IMWRITE_JPEG_QUALITY, 95])
+            crops.append(dict(clip=clip.stem, slug=name, track=-1, frame=i, time_s=round(i / fps, 3),
+                              x0=x0, y0=y0, x1=x1, y1=y1, score=round(d.score, 3), file=rel))
+    return crops
+
+
 def tile(out: Path, r: dict) -> np.ndarray:
     files = r["_files"]
     pick = [files[0], files[len(files) // 2], files[-1]]  # three moments: a track switch shows up
@@ -171,10 +211,22 @@ def main() -> int:
     p.add_argument("--max-per-track", type=int, default=40)
     p.add_argument("--min-crops", type=int, default=2, help="shorter tracks are left out of the sheets")
     p.add_argument("--no-pipeline", action="store_true", help="skip flash/CLIP (no flagged / p columns)")
+    p.add_argument("--sampled", type=float, default=0.0, metavar="SECONDS",
+                   help="unlabelled videos: YOLO on one frame every SECONDS, no tracking, any file name")
+    p.add_argument("--min-side", type=int, default=40, help="--sampled: smallest box side kept (px)")
     a = p.parse_args()
     cfg = load_config(a.config)
-    clips = sorted(Path(c) for c in glob.glob(a.clips) if Path(c).name.startswith(("pos_", "neg_")))
     a.out.mkdir(parents=True, exist_ok=True)
+    if a.sampled > 0:
+        all_crops = []
+        for c in sorted(Path(c) for c in glob.glob(a.clips)):
+            crops = run_sampled(c, cfg, a.out, a.sampled, a.min_side)
+            all_crops += crops
+            print(f"{c.stem[:55]:55} crops {len(crops):5d}", flush=True)
+        write_csv(a.out / "crops.csv", all_crops)
+        print(f"\n{len(all_crops)} crops -> {a.out}")
+        return 0
+    clips = sorted(Path(c) for c in glob.glob(a.clips) if Path(c).name.startswith(("pos_", "neg_")))
     all_tracks, all_crops = [], []
     for c in clips:
         rows, crops = run_clip(c, cfg, a.out, a.every, a.max_per_track, not a.no_pipeline)

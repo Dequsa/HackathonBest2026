@@ -142,6 +142,7 @@ output:
 #   not classified   -> only if unknown_alerts: blue flashing (box too small / not suspected yet)
 classifier:
   enabled: true
+  probe: ""                # "" = zero-shot prompts; models/clip_probe.npz = classifier trained on our labelled crops
   red_for_emergency: true
   high: 0.5
   low: 0.2

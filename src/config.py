@@ -126,6 +126,8 @@ class ClassifierConfig:
     """Zero-shot CLIP 'is this an emergency-services vehicle?' classifier (scripts/export_clip.py)."""
 
     enabled: bool = False  # gate alerts on p_emergency (src/classify/decision.py)
+    # Trained linear probe on the CLIP embedding (scripts/probe_train.py). "" = zero-shot prompts.
+    probe: str = ""
     red_for_emergency: bool = True  # also accept red flashing when p_emergency >= high
     high: float = 0.5  # p >= high: emergency vehicle -> blue or red flashing alerts
     low: float = 0.2  # p < low: not an emergency vehicle -> no alert

@@ -74,6 +74,16 @@ class FlashConfig:
     siren_min_cycles: float = 1.5    # replaces min_cycles -> earlier alert
     siren_enables_red: bool = True   # count red lights too (US red/blue, red-only fire trucks)
     siren_conf_bonus: float = 0.1    # added to the confidence of vehicles that already flash
+    # Colour-blind brightness flicker over the whole vehicle box (blown-out lights)
+    bright_check: bool = True
+    bright_val_min: int = 240
+    bright_sat_max: int = 80
+    bright_min_swing: float = 0.004
+    blue_confirm_min: float = 0.001
+    box_size: tuple[int, int] = (64, 48)
+    bright_spot_frac: float = 0.15
+    bright_contrast_min: int = 40
+    bright_max_scene_brightness: float = 100.0
 
 
 @dataclass(frozen=True)
@@ -102,6 +112,9 @@ class SirenConfig:
     on_threshold: float = 0.25   # score at or above -> siren heard
     off_threshold: float = 0.12  # stays heard until the score drops below this ...
     hold_s: float = 2.0          # ... and hold_s has passed since the last score above on_threshold
+
+
+@dataclass(frozen=True)
 class ClassifierConfig:
     """Zero-shot CLIP 'is this an emergency-services vehicle?' classifier (scripts/export_clip.py)."""
 

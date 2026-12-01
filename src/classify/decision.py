@@ -17,6 +17,7 @@ confidence = flash confidence x p (flash confidence alone when p is unknown).
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
 import cv2
@@ -24,7 +25,7 @@ import numpy as np
 
 from src.config import ClassifierConfig, Config
 from src.flash import FlashState, FrameResult, VehicleResult, analyze_frame, prune
-from src.flash.color import Box, emergency_color_mask, roof_band
+from src.flash.color import Box, emergency_color_mask, roof_band, scene_brightness
 
 Classifier = Callable[[np.ndarray, list[Box]], list[float | None]]
 
@@ -69,6 +70,16 @@ def decide_vehicle(
     return None
 
 
+class _Done:
+    """Stand-in for a Future when the red pass runs inline."""
+
+    def __init__(self, value: FrameResult) -> None:
+        self.value = value
+
+    def result(self) -> FrameResult:
+        return self.value
+
+
 class EmergencyDecider:
     """Drop-in replacement for analyze_frame + prune when classifier.enabled is true."""
 
@@ -87,6 +98,8 @@ class EmergencyDecider:
         self.reads: dict[int, int] = {}  # CLIP reads per track
         self.last_cls: dict[int, int] = {}
         self.frame_idx = 0
+        # Blue and red passes are independent (own FlashState each): run them side by side.
+        self._pool = ThreadPoolExecutor(max_workers=1) if cfg.classifier.parallel_passes else None
         self._job: tuple[list[int], list] | None = None  # CLIP run in flight (classifier.async_clip)
         self.spill_frame: dict[int, int] = {}  # track -> last frame its light looked like spill
         self._last_tracks: list[VehicleResult] = []
@@ -95,14 +108,23 @@ class EmergencyDecider:
              siren: bool = False) -> FrameResult:
         """`siren`: heard on the audio track this frame; lowers the bar for flashing vehicles."""
         max_missed = self.cfg.tracker.max_missed_frames
-        blue = analyze_frame(frame, boxes, track_ids, self.blue_state, self.fps, self.blue_cfg, siren=siren)
-        prune(self.blue_state, max_missed)
+        scene = scene_brightness(frame)  # once per frame, shared by both passes
+        red_future = None
         red_by_id: dict[int, VehicleResult] = {}
         if self.red_state is not None:
             # Red only matters for vehicles CLIP may rate 'high': skip the ones already rated low
             skip = {t for t in track_ids if tier(self.p.get(t), self.cc) == "low"} if self.cc.red_skip_low else set()
-            red = analyze_frame(frame, boxes, track_ids, self.red_state, self.fps, self.red_cfg, siren=siren,
-                                skip_ids=skip)
+            red_args = (frame, boxes, track_ids, self.red_state, self.fps, self.red_cfg)
+            if self._pool is not None:  # red pass on a second thread: own state, OpenCV releases the GIL
+                red_future = self._pool.submit(analyze_frame, *red_args, siren=siren, skip_ids=skip,
+                                               scene_bright=scene)
+            else:
+                red_future = _Done(analyze_frame(*red_args, siren=siren, skip_ids=skip, scene_bright=scene))
+        blue = analyze_frame(frame, boxes, track_ids, self.blue_state, self.fps, self.blue_cfg, siren=siren,
+                             scene_bright=scene)
+        prune(self.blue_state, max_missed)
+        if red_future is not None:
+            red = red_future.result()
             prune(self.red_state, max_missed)
             red_by_id = {v.track_id: v for v in red.all_tracks}
 

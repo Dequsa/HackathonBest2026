@@ -36,11 +36,52 @@ def _hue_range(h: np.ndarray, lo_hi: tuple[int, int]) -> np.ndarray:
     return (h >= lo_hi[0]) & (h <= lo_hi[1])
 
 
-def _spot_contrast(v: np.ndarray, spot_frac: float) -> np.ndarray:
+def _spot_contrast(v: np.ndarray, spot_frac: float, where: np.ndarray | None = None) -> np.ndarray:
     """White top-hat: how much brighter each pixel is than its surroundings, for spots
-    smaller than spot_frac of the crop (large bright areas like paint or sky give ~0)."""
+    smaller than spot_frac of the crop (large bright areas like paint or sky give ~0).
+
+    where: only these pixels are needed. The top-hat is then computed on just their bounding
+    box grown by 2 x the kernel radius + 1 (opening = erosion then dilation, each reaching one
+    radius), so every needed value is bit-identical to the full-crop result; the rest is 0.
+    The kernel size still comes from the full crop. Big speed-up: lit pixels are few."""
     k = max(3, int(round(min(v.shape) * spot_frac)) | 1)
-    return cv2.morphologyEx(v, cv2.MORPH_TOPHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+    if where is None:
+        return cv2.morphologyEx(v, cv2.MORPH_TOPHAT, kernel)
+    out = np.zeros_like(v)
+    ys, xs = np.nonzero(where)
+    if ys.size == 0:
+        return out
+    m = 2 * (k // 2) + 1
+    y0, y1 = max(0, int(ys.min()) - m), min(v.shape[0], int(ys.max()) + m + 1)
+    x0, x1 = max(0, int(xs.min()) - m), min(v.shape[1], int(xs.max()) + m + 1)
+    out[y0:y1, x0:x1] = cv2.morphologyEx(np.ascontiguousarray(v[y0:y1, x0:x1]), cv2.MORPH_TOPHAT, kernel)
+    return out
+    m = 2 * (k // 2) + 1
+    h, w = v.shape
+    # One rectangle per group of needed pixels (grown by the margin), overlapping ones merged:
+    # several small lamps cost less than the one big rectangle around all of them.
+    rects = [[max(0, x - m), max(0, y - m), min(w, x + bw + m), min(h, y + bh + m)]
+             for x, y, bw, bh, _ in stats[1:]]
+    if len(rects) > 64:  # many specks: one rectangle around all
+        rects = [[min(r[0] for r in rects), min(r[1] for r in rects),
+                  max(r[2] for r in rects), max(r[3] for r in rects)]]
+    merged = True
+    while merged:
+        merged = False
+        for i in range(len(rects)):
+            for j in range(i + 1, len(rects)):
+                a, b = rects[i], rects[j]
+                if a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]:
+                    rects[i] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+                    del rects[j]
+                    merged = True
+                    break
+            if merged:
+                break
+    for x0, y0, x1, y1 in rects:
+        out[y0:y1, x0:x1] = cv2.morphologyEx(np.ascontiguousarray(v[y0:y1, x0:x1]), cv2.MORPH_TOPHAT, kernel)
+    return out
 
 
 def scene_brightness(frame: np.ndarray, black_max: int = 20) -> float:
@@ -75,14 +116,14 @@ def emergency_color_mask(roi_bgr: np.ndarray, cfg: FlashConfig, red: bool | None
     if cfg.blue_contrast_min > 0 and lit.any():
         # A lamp is a compact spot much brighter than what's around it; light from a nearby
         # emergency vehicle spilled over a white body panel is a wide, flat glow.
-        lit &= _spot_contrast(v, cfg.bright_spot_frac) >= cfg.blue_contrast_min
+        lit &= _spot_contrast(v, cfg.bright_spot_frac, where=lit) >= cfg.blue_contrast_min
 
     b = roi_bgr[..., 0].astype(np.int16)
     rg_max = np.maximum(roi_bgr[..., 1], roi_bgr[..., 2]).astype(np.int16)
     pale = ((b - rg_max) >= cfg.blue_excess_min) & (b >= cfg.blue_excess_val_min)
     if cfg.blue_excess_contrast_min > 0 and pale.any():
         # A lit LED stands out from what's around it; blue sky reflected in glass or paint doesn't.
-        lit |= pale & (_spot_contrast(v, cfg.bright_spot_frac) >= cfg.blue_excess_contrast_min)
+        lit |= pale & (_spot_contrast(v, cfg.bright_spot_frac, where=pale) >= cfg.blue_excess_contrast_min)
     else:
         lit |= pale
 
@@ -104,8 +145,8 @@ def bright_mask(crop_bgr: np.ndarray, cfg: FlashConfig) -> np.ndarray:
     """
     hsv = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2HSV)
     s, v = hsv[..., 1], hsv[..., 2]
-    tophat = _spot_contrast(v, cfg.bright_spot_frac)
-    bright = (v >= cfg.bright_val_min) & (s <= cfg.bright_sat_max) & (tophat >= cfg.bright_contrast_min)
+    cand = (v >= cfg.bright_val_min) & (s <= cfg.bright_sat_max)
+    bright = cand & (_spot_contrast(v, cfg.bright_spot_frac, where=cand) >= cfg.bright_contrast_min)
     return bright.astype(np.uint8) * 255
 
 

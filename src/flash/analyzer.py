@@ -125,6 +125,7 @@ def analyze_frame(
     cfg: FlashConfig,
     siren: bool = False,
     skip_ids: frozenset[int] | set[int] = frozenset(),
+    scene_bright: float | None = None,
 ) -> FrameResult:
     """`siren`: a siren is heard on the audio track right now. It lowers the bar for
     vehicles that already flash (fewer cycles, red allowed, confidence bonus) but never
@@ -133,7 +134,8 @@ def analyze_frame(
     red = cfg.use_red or (siren and cfg.siren_enables_red)
     # The bright check targets lights blown out to white, which happens in dark scenes;
     # in daylight it mostly picks up reflections of the real lights on nearby cars.
-    brightness = scene_brightness(frame)  # ignores black letterbox bars
+    # ignores black letterbox bars; callers running several passes on one frame pass it in
+    brightness = scene_brightness(frame) if scene_bright is None else scene_bright
     bright_on = cfg.bright_check and brightness <= cfg.bright_max_scene_brightness
     alert_hold = int(round(cfg.alert_hold_s * fps))
     lightbar_hold = int(round(cfg.lightbar_hold_s * fps))

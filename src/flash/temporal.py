@@ -35,19 +35,13 @@ def count_transitions(series: Sequence[float], on_frac: float, off_frac: float,
     if span <= 0:
         return 0
     on_t, off_t = lo + on_frac * span, lo + off_frac * span
-    state: bool | None = None
-    edges = 0
-    for x in arr:
-        if x >= on_t:
-            new = True
-        elif x <= off_t:
-            new = False
-        else:
-            continue
-        if state is not None and new != state:
-            edges += 1
-        state = new
-    return edges
+    # Each sample is "on" (>= on_t, checked first), "off" (<= off_t) or in between (keeps the
+    # previous state); an edge is a change between consecutive on/off samples. Vectorised.
+    state = np.full(arr.shape, -1, dtype=np.int8)
+    state[arr <= off_t] = 0
+    state[arr >= on_t] = 1
+    known = state[state >= 0]
+    return int(np.count_nonzero(known[1:] != known[:-1]))
 
 
 def lr_correlation(left: Sequence[float], right: Sequence[float]) -> float:

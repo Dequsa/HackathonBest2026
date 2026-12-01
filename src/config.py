@@ -151,6 +151,7 @@ class ClassifierConfig:
     interval_frames: int = 10  # re-classify a suspect track every N frames
     async_clip: bool = False  # run CLIP without waiting; results used from the next frame on
     red_skip_low: bool = False  # skip the red pass for vehicles CLIP already rated 'low'
+    parallel_passes: bool = True  # blue and red flash passes on two threads (same results, faster)
     ema: float = 0.5  # weight of the newest p in the per-track running average
     suspect_swing_frac: float = 0.5  # classify a track once its light swing >= this * flash.min_swing
     show_scores: bool = True  # draw p_emergency next to classified vehicles

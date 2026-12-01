@@ -45,8 +45,10 @@ SW_ENCODER = "openh264enc"  # software H.264 encoder shipped with the DL Streame
 def _decode(mode: str) -> tuple[list[str], list[str]]:
     """(elements before gvadetect, elements between gvadetect and the Python callback)."""
     to_bgrx = "video/x-raw,format=BGRx"
-    if mode == "va":  # iGPU decoder; gvadetect reads the VA surfaces, vapostproc copies to system memory
-        return ["parsebin", "vah264dec"], ["vapostproc", to_bgrx]
+    if mode == "va":  # iGPU decoder; gvadetect reads the VA surfaces
+        # vapostproc -> NV12 in system memory, then videoconvert makes a fresh BGRx buffer: drawing
+        # straight into vapostproc's VA-backed buffers was lost (clean output video on the laptop).
+        return ["parsebin", "vah264dec"], ["vapostproc", "video/x-raw,format=NV12", "videoconvert", to_bgrx]
     if mode == "cpu":
         return ["parsebin", "avdec_h264"], ["videoconvert", to_bgrx]
     return ["decodebin3"], ["videoconvert", to_bgrx]  # auto: let GStreamer pick the decoder

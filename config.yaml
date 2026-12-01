@@ -73,9 +73,23 @@ output:
   fps_overlay: true
   draw_all_tracks: false
 
-# Is the vehicle an emergency-services vehicle? (zero-shot CLIP; not wired into the decision yet)
+# Is the vehicle an emergency-services vehicle? (zero-shot CLIP, src/classify/)
 # Export once: uv run --extra export python scripts/export_clip.py  (re-run after editing prompts)
+# Decision when enabled (TEST: thresholds not tuned on real clips yet):
+#   p >= high        -> alert on blue OR red flashing (red only if red_for_emergency)
+#   low <= p < high  -> alert on blue flashing with confidence >= mid_min_flash_conf
+#   p < low          -> no alert
+#   not classified   -> blue flashing as before (box too small / not suspected yet)
 classifier:
+  enabled: true
+  red_for_emergency: true
+  high: 0.5
+  low: 0.2
+  mid_min_flash_conf: 0.7
+  interval_frames: 10      # re-classify a suspect track every N frames
+  ema: 0.5                 # weight of the newest p in the per-track running average
+  suspect_swing_frac: 0.5  # classify once light swing >= this * flash.min_swing
+  show_scores: true        # draw p_emergency next to classified vehicles
   hf_model: openai/clip-vit-base-patch32
   model_dir: models/clip_b32
   device: CPU              # CPU | GPU | NPU

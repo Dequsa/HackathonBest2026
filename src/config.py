@@ -76,6 +76,15 @@ class OutputConfig:
 class ClassifierConfig:
     """Zero-shot CLIP 'is this an emergency-services vehicle?' classifier (scripts/export_clip.py)."""
 
+    enabled: bool = False  # gate alerts on p_emergency (src/classify/decision.py)
+    red_for_emergency: bool = True  # also accept red flashing when p_emergency >= high
+    high: float = 0.5  # p >= high: emergency vehicle -> blue or red flashing alerts
+    low: float = 0.2  # p < low: not an emergency vehicle -> no alert
+    mid_min_flash_conf: float = 0.7  # low <= p < high: blue only, and flash confidence at least this
+    interval_frames: int = 10  # re-classify a suspect track every N frames
+    ema: float = 0.5  # weight of the newest p in the per-track running average
+    suspect_swing_frac: float = 0.5  # classify a track once its light swing >= this * flash.min_swing
+    show_scores: bool = True  # draw p_emergency next to classified vehicles
     hf_model: str = "openai/clip-vit-base-patch32"  # only used by the export script
     model_dir: str = "models/clip_b32"  # image_encoder.xml + text_embeds.npy + labels.json
     device: str = "CPU"

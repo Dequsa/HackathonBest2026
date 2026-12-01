@@ -27,9 +27,23 @@ uv run --extra export python scripts/export_clip.py   # once, and after editing 
 uv run pytest tests/test_classify.py
 ```
 
-## Status
+## Status (TEST: thresholds not tuned on real clips)
 
-Not wired into the pipeline yet (`src/flash/analyzer.py`, runners untouched).
+Wired into the dev runner via `src/classify/decision.py` (`EmergencyDecider`), switched by
+`classifier.enabled` in `config.yaml`. The flash logic itself (`src/flash/`) is unchanged; it is run
+twice per frame (blue only, and blue + red) and the decider picks per vehicle. Red lights count only
+for vehicles with `p_emergency >= high`, so the false-alarm risk from brake lights / hazards is limited
+to vehicles CLIP already thinks are emergency vehicles. `p_emergency` is drawn under each classified
+vehicle (red = high, orange = mid, grey = low). DL Streamer runner: not wired yet.
+
+| Synthetic clip (1080p, 3 buses, blue bar flashing on one) | classifier off | classifier on |
+|---|---|---|
+| Alert frames / 300 | 280 (first at frame 20) | 0 (bus `p_emergency` 0.02-0.06 -> suppressed) |
+| CLIP crops classified | - | 58 (every 10 frames per suspect track) |
+| Extra cost per frame (i5 CPU) | - | ~12 ms (CLIP ~8 ms avg + second flash pass ~4 ms) |
+
+Cost levers if needed: longer `interval_frames` once a track's tier is stable, stricter
+`suspect_swing_frac`, CLIP on NPU/GPU, `red_for_emergency: false`.
 
 | Check | Result |
 |---|---|

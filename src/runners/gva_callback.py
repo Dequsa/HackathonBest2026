@@ -9,6 +9,7 @@ shared src.pipeline.EmergencyPipeline, the same one the dev runner uses.
 from __future__ import annotations
 
 import sys
+from contextlib import ExitStack
 from pathlib import Path
 
 # Repo root on sys.path for `src.*`. gvapython may load this file without setting __file__;
@@ -24,6 +25,18 @@ from src.output import JsonlWriter, build_record, validate_record  # noqa: E402
 from src.pipeline import EmergencyPipeline  # noqa: E402
 
 VEHICLE_LABELS = {"car", "bus", "truck"}
+
+
+def _write_flags():
+    """Gst.MapFlags READ|WRITE for frame.data(), or None outside GStreamer (tests, dls_sim)."""
+    try:
+        import gi
+
+        gi.require_version("Gst", "1.0")
+        from gi.repository import Gst
+    except (ImportError, ValueError):
+        return None
+    return Gst.MapFlags.READ | Gst.MapFlags.WRITE
 
 
 class EmergencyCallback:
@@ -44,6 +57,7 @@ class EmergencyCallback:
         self.pipe: EmergencyPipeline | None = None  # built on the first frame (needs its size)
         self.size = (0, 0)
         self.siren_heard = False
+        self.map_flags = _write_flags()
 
     def _start(self, width: int, height: int) -> EmergencyPipeline:
         self.size = (width, height)
@@ -65,7 +79,8 @@ class EmergencyCallback:
             boxes.append((int(r.x), int(r.y), int(r.x + r.w), int(r.y + r.h)))
             ids.append(roi.object_id() if self.use_gvatrack else None)
 
-        with frame.data() as data:  # writable BGRx view of the original frame
+        with ExitStack() as stack:
+            data = self._pixels(stack, frame)  # BGRx view of the original frame, mapped for writing
             if self.pipe is None:  # frame size from the pixels themselves
                 self.pipe = self._start(data.shape[1], data.shape[0])
             bgr = cv2.cvtColor(data, cv2.COLOR_BGRA2BGR)
@@ -91,6 +106,19 @@ class EmergencyCallback:
         # In a streaming pipeline, steady-state callback rate == end-to-end throughput.
         self.pipeline_fps = self.meter.tick()
         return True
+
+    def _pixels(self, stack: ExitStack, frame):
+        """Map the frame READ|WRITE so the overlay reaches the encoder. frame.data() maps READ by
+        default; for frames in iGPU memory (vapostproc) that is a temporary copy and the drawing
+        is thrown away. If a write map is refused, fall back to READ once and say so."""
+        if self.map_flags is not None:
+            try:
+                return stack.enter_context(frame.data(self.map_flags))
+            except Exception as e:  # e.g. "Couldn't map VASurface buffer for writing"
+                print(f"[dls] can't map frames for writing ({e}); the overlay may be missing. "
+                      "Set dls.convert: videoconvert in config.yaml.", file=sys.stderr, flush=True)
+                self.map_flags = None
+        return stack.enter_context(frame.data())
 
     def close(self) -> None:
         """Flush outputs and stop the audio decoder (if any). Safe to call twice."""

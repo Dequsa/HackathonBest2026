@@ -7,6 +7,10 @@ Edge AI Challenge hackathon: real-time **active emergency vehicle detection** on
 The question for every frame: **"Is an active emergency vehicle present, and if so, where is it?"**
 "Active" means its emergency lights are flashing. A parked ambulance with its lights off is NOT active.
 
+> Agent workflow (roles, delegation, definition of done): [AGENTS.md](AGENTS.md). Live project
+> state, metrics and next steps: [docs/STATUS.md](docs/STATUS.md). New to the codebase? Start
+> with the illustrated [project map](docs/PROJECT-MAP.md).
+
 ## Hard requirements (do not break these)
 
 - **Input:** path to an MP4 file (CLI argument).
@@ -152,6 +156,7 @@ Delegate work to subagents on the cheapest model that can do it well. Use the Ag
 
 Rules:
 - If unsure whether a task is easy or hard, use Opus.
+- **Merging branches:** Sonnet does the merge, runs the tests and reports. If the merge has big conflicts (logic in `src/flash/`, `src/classify/`, `src/tracking.py`, `src/pipeline.py`, or competing thresholds in `config.yaml`), hand it to Opus to reconcile. Haiku only pushes the result.
 - Break mixed work apart: Opus designs/implements the logic, Sonnet adds tests and docs, Haiku commits and pushes.
 - Give each subagent a self-contained brief (files, goal, what "done" looks like). It does not see this conversation.
 - Check a subagent's result before reporting it as done.

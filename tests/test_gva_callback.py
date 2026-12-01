@@ -38,7 +38,10 @@ class FakeFrame:
         return self._regions
 
     @contextmanager
-    def data(self):
+    def data(self, flag: object = None):
+        self.flags = getattr(self, "flags", []) + [flag]
+        if flag is not None and getattr(self, "refuse_write", False):
+            raise RuntimeError("Couldn't map VASurface buffer for writing")
         yield self.bgrx
 
 
@@ -76,3 +79,24 @@ def test_callback_alerts_writes_schema_and_draws(tmp_path: Path) -> None:
 def test_callback_keeps_the_vehicle_between_detector_runs(tmp_path: Path) -> None:
     records, _ = run(tmp_path, interval=3)
     assert records[-1]["emergency_active"]  # skipped frames are filled by the tracker
+
+
+def _one_frame(tmp_path: Path, refuse_write: bool) -> tuple[EmergencyCallback, FakeFrame]:
+    cb = EmergencyCallback(str(make_config(tmp_path, 1)), str(tmp_path / "o.jsonl"), fps=30.0)
+    cb.map_flags = "READ|WRITE"  # stand-in for Gst.MapFlags (no GStreamer in the unit tests)
+    frame = FakeFrame(blink(hz=3, seconds=1)[0], [FakeRegion(CAR, "car")])
+    frame.refuse_write = refuse_write
+    assert cb.process_frame(frame)
+    cb.close()
+    return cb, frame
+
+
+def test_callback_maps_frames_for_writing(tmp_path: Path) -> None:
+    """READ-only maps of iGPU (vapostproc) frames are copies: the overlay would be lost."""
+    cb, frame = _one_frame(tmp_path, refuse_write=False)
+    assert frame.flags == ["READ|WRITE"] and cb.map_flags == "READ|WRITE"
+
+
+def test_callback_falls_back_when_write_map_is_refused(tmp_path: Path) -> None:
+    cb, frame = _one_frame(tmp_path, refuse_write=True)
+    assert frame.flags == ["READ|WRITE", None] and cb.map_flags is None  # warned once, then READ

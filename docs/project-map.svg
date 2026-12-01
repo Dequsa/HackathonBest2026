@@ -1,0 +1,163 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1140" viewBox="0 0 1800 1140">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5B6B7A"/></marker></defs>
+<rect width="1800" height="1140" fill="#FFFFFF"/>
+<text x="92" y="64" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="30" font-weight="bold" fill="#111827" text-anchor="start" font-style="normal">akcja-spucha — one frame through the pipeline</text>
+<text x="92" y="94" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="15" font-weight="normal" fill="#5B6B7A" text-anchor="start" font-style="normal">YOLO finds vehicles · tracker keeps IDs · roof-band flash logic decides · CLIP gates · JSONL + annotated MP4</text>
+<rect x="92" y="150" width="212" height="150" rx="10" fill="#F2F4F6" stroke="#8A94A0" stroke-width="1.5"/>
+<circle cx="118" cy="177" r="13" fill="#8A94A0"/>
+<text x="118" y="182" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle" font-style="normal">1</text>
+<text x="138" y="182" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16.5" font-weight="bold" fill="#1F2933" text-anchor="start" font-style="normal">DECODE</text>
+<text x="112" y="212" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">MP4 → frames</text>
+<text x="112" y="230" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">OpenCV VideoCapture (dev)</text>
+<text x="112" y="248" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">GStreamer decodebin3 (DLS)</text>
+<text x="112" y="281" font-family="SF Mono, Menlo, Consolas, monospace" font-size="11.5" font-weight="bold" fill="#8A94A0" text-anchor="start" font-style="normal">frame: H×W×3 BGR uint8</text>
+<rect x="326" y="150" width="212" height="150" rx="10" fill="#E8F1FB" stroke="#3E6FA8" stroke-width="1.5"/>
+<circle cx="352" cy="177" r="13" fill="#3E6FA8"/>
+<text x="352" y="182" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle" font-style="normal">2</text>
+<text x="372" y="182" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16.5" font-weight="bold" fill="#1F2933" text-anchor="start" font-style="normal">DETECT</text>
+<text x="346" y="212" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">YOLO11n INT8</text>
+<text x="346" y="230" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">OpenVINO · 640 letterbox</text>
+<text x="346" y="248" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">COCO: car · bus · truck</text>
+<text x="346" y="281" font-family="SF Mono, Menlo, Consolas, monospace" font-size="11.5" font-weight="bold" fill="#3E6FA8" text-anchor="start" font-style="normal">boxes in frame pixels</text>
+<line x1="306" y1="225" x2="322" y2="225" stroke="#5B6B7A" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="560" y="150" width="212" height="150" rx="10" fill="#EAF7EF" stroke="#2F855A" stroke-width="1.5"/>
+<circle cx="586" cy="177" r="13" fill="#2F855A"/>
+<text x="586" y="182" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle" font-style="normal">3</text>
+<text x="606" y="182" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16.5" font-weight="bold" fill="#1F2933" text-anchor="start" font-style="normal">TRACK</text>
+<text x="580" y="212" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">IoU matching + Kalman</text>
+<text x="580" y="230" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">stable IDs, coast ≤1 s</text>
+<text x="580" y="248" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">survives tree / pole / car</text>
+<text x="580" y="281" font-family="SF Mono, Menlo, Consolas, monospace" font-size="11.5" font-weight="bold" fill="#2F855A" text-anchor="start" font-style="normal">boxes + track IDs</text>
+<line x1="540" y1="225" x2="556" y2="225" stroke="#5B6B7A" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="794" y="150" width="212" height="150" rx="10" fill="#EAF7EF" stroke="#2F855A" stroke-width="1.5"/>
+<circle cx="820" cy="177" r="13" fill="#2F855A"/>
+<text x="820" y="182" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle" font-style="normal">4</text>
+<text x="840" y="182" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="bold" fill="#1F2933" text-anchor="start" font-style="normal">FLASH ANALYSIS</text>
+<text x="814" y="212" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">roof band, 1 s window</text>
+<text x="814" y="230" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">HSV blue + frame diff</text>
+<text x="814" y="248" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">swing · cycles · Hz · phase</text>
+<text x="814" y="281" font-family="SF Mono, Menlo, Consolas, monospace" font-size="11.5" font-weight="bold" fill="#2F855A" text-anchor="start" font-style="normal">verdict + confidence</text>
+<line x1="774" y1="225" x2="790" y2="225" stroke="#5B6B7A" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="1028" y="150" width="212" height="150" rx="10" fill="#FFF7E6" stroke="#C98A00" stroke-width="1.5"/>
+<circle cx="1054" cy="177" r="13" fill="#C98A00"/>
+<text x="1054" y="182" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle" font-style="normal">5</text>
+<text x="1074" y="182" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16.5" font-weight="bold" fill="#1F2933" text-anchor="start" font-style="normal">GATE</text>
+<text x="1048" y="212" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">CLIP zero-shot</text>
+<text x="1048" y="230" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">p_emergency per vehicle</text>
+<text x="1048" y="248" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">OCR lettering (optional)</text>
+<text x="1048" y="281" font-family="SF Mono, Menlo, Consolas, monospace" font-size="11.5" font-weight="bold" fill="#C98A00" text-anchor="start" font-style="normal">tier high / mid / low</text>
+<line x1="1008" y1="225" x2="1024" y2="225" stroke="#5B6B7A" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="1262" y="150" width="212" height="150" rx="10" fill="#FFF7E6" stroke="#C98A00" stroke-width="1.5"/>
+<circle cx="1288" cy="177" r="13" fill="#C98A00"/>
+<text x="1288" y="182" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle" font-style="normal">6</text>
+<text x="1308" y="182" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16.5" font-weight="bold" fill="#1F2933" text-anchor="start" font-style="normal">DECIDE</text>
+<text x="1282" y="212" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">flash × p × siren</text>
+<text x="1282" y="230" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">red only if p ≥ high</text>
+<text x="1282" y="248" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">hold 1 s · drop lit neighbours</text>
+<text x="1282" y="281" font-family="SF Mono, Menlo, Consolas, monospace" font-size="11.5" font-weight="bold" fill="#C98A00" text-anchor="start" font-style="normal">FrameResult</text>
+<line x1="1242" y1="225" x2="1258" y2="225" stroke="#5B6B7A" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="1496" y="150" width="212" height="150" rx="10" fill="#F2F4F6" stroke="#8A94A0" stroke-width="1.5"/>
+<circle cx="1522" cy="177" r="13" fill="#8A94A0"/>
+<text x="1522" y="182" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle" font-style="normal">7</text>
+<text x="1542" y="182" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16.5" font-weight="bold" fill="#1F2933" text-anchor="start" font-style="normal">OUTPUT</text>
+<text x="1516" y="212" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">JSONL, 1 line per frame</text>
+<text x="1516" y="230" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">annotated MP4 + FPS</text>
+<text x="1516" y="248" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">schema validated</text>
+<text x="1516" y="281" font-family="SF Mono, Menlo, Consolas, monospace" font-size="11.5" font-weight="bold" fill="#8A94A0" text-anchor="start" font-style="normal">the two deliverables</text>
+<line x1="1476" y1="225" x2="1492" y2="225" stroke="#5B6B7A" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="795" y="342" width="210" height="54" rx="8" fill="#F4F0FA" stroke="#6B4FA0" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="809" y="363" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" fill="#4C3575" text-anchor="start" font-style="normal">AUDIO (optional)</text>
+<text x="809" y="382" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#4C3575" text-anchor="start" font-style="normal">ffmpeg → YAMNet → siren</text>
+<line x1="900" y1="340" x2="900" y2="304" stroke="#6B4FA0" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arr)"/>
+<text x="1020" y="360" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#6B6B6B" text-anchor="start" font-style="italic">lowers the bar for vehicles that already flash</text>
+<text x="1020" y="378" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#6B6B6B" text-anchor="start" font-style="italic">never creates an alert on its own</text>
+<text x="92" y="440" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="21" font-weight="bold" fill="#111827" text-anchor="start" font-style="normal">Inside FLASH ANALYSIS — the part that actually decides</text>
+<text x="92" y="464" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#5B6B7A" text-anchor="start" font-style="normal">all pure functions in src/flash/ · no I/O · every threshold comes from config.yaml</text>
+<rect x="92" y="486" width="250" height="118" rx="8" fill="#F7FBF8" stroke="#2F855A" stroke-width="1.2"/>
+<text x="108" y="512" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#1E5B3E" text-anchor="start" font-style="normal">ROOF BAND</text>
+<text x="108" y="536" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">top 15 % of the box</text>
+<text x="108" y="553" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">+15 % above it</text>
+<text x="108" y="570" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">≈ 96×32 ROI</text>
+<rect x="362" y="486" width="250" height="118" rx="8" fill="#F7FBF8" stroke="#2F855A" stroke-width="1.2"/>
+<text x="378" y="512" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#1E5B3E" text-anchor="start" font-style="normal">COLOUR</text>
+<text x="378" y="536" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">HSV blue 100–130</text>
+<text x="378" y="553" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">+ pale-blue LED rule</text>
+<text x="378" y="570" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">top-hat spot contrast</text>
+<line x1="344" y1="545" x2="358" y2="545" stroke="#2F855A" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="632" y="486" width="250" height="118" rx="8" fill="#F7FBF8" stroke="#2F855A" stroke-width="1.2"/>
+<text x="648" y="512" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#1E5B3E" text-anchor="start" font-style="normal">CHANGE</text>
+<text x="648" y="536" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">V vs 2 frames ago</text>
+<text x="648" y="553" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">lit ∧ changed</text>
+<text x="648" y="570" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">→ lightbar blobs</text>
+<line x1="614" y1="545" x2="628" y2="545" stroke="#2F855A" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="902" y="486" width="250" height="118" rx="8" fill="#F7FBF8" stroke="#2F855A" stroke-width="1.2"/>
+<text x="918" y="512" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#1E5B3E" text-anchor="start" font-style="normal">HISTORY</text>
+<text x="918" y="536" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">1 s deque per track</text>
+<text x="918" y="553" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">score · L/R halves</text>
+<text x="918" y="570" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">bright + blue seen</text>
+<line x1="884" y1="545" x2="898" y2="545" stroke="#2F855A" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="1172" y="486" width="250" height="118" rx="8" fill="#F7FBF8" stroke="#2F855A" stroke-width="1.2"/>
+<text x="1188" y="512" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#1E5B3E" text-anchor="start" font-style="normal">VERDICT</text>
+<text x="1188" y="536" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">swing ≥ 0.01</text>
+<text x="1188" y="553" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">cycles ≥ 2, 1–6 Hz</text>
+<text x="1188" y="570" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">phase ± conf ≥ 0.5</text>
+<line x1="1154" y1="545" x2="1168" y2="545" stroke="#2F855A" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="92" y="650" width="520" height="340" rx="12" fill="#EAF7EF" stroke="#2F855A" stroke-width="1.8"/>
+<text x="114" y="686" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="18" font-weight="bold" fill="#2F855A" text-anchor="start" font-style="normal">WHY IT WORKS</text>
+<text x="114" y="718" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#2F855A" text-anchor="start" font-style="normal">•</text>
+<text x="130" y="718" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">Flashing is temporal: static blue — cars,</text>
+<text x="130" y="736" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">sky, signs — cannot fake a 1–5 Hz rhythm.</text>
+<text x="114" y="763" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#2F855A" text-anchor="start" font-style="normal">•</text>
+<text x="130" y="763" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">Priors shrink both errors and compute:</text>
+<text x="130" y="781" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">roof band, blue hue, 1–6 Hz band.</text>
+<text x="114" y="808" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#2F855A" text-anchor="start" font-style="normal">•</text>
+<text x="130" y="808" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">Tracker + Kalman + 1 s hold keep the</text>
+<text x="130" y="826" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">decision alive through detector dropouts.</text>
+<text x="114" y="853" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#2F855A" text-anchor="start" font-style="normal">•</text>
+<text x="130" y="853" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">Evidence is one-way: audio only loosens,</text>
+<text x="130" y="871" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">CLIP only gates or boosts. No invention.</text>
+<text x="114" y="898" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#2F855A" text-anchor="start" font-style="normal">•</text>
+<text x="130" y="898" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">Every verdict is explainable: swing/cycles/</text>
+<text x="130" y="916" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">Hz, debug layers, eval drop reasons.</text>
+<rect x="632" y="650" width="520" height="340" rx="12" fill="#FDF0F0" stroke="#C0392B" stroke-width="1.8"/>
+<text x="654" y="686" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="18" font-weight="bold" fill="#C0392B" text-anchor="start" font-style="normal">WHY IT FAILS (measured)</text>
+<text x="654" y="718" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#C0392B" text-anchor="start" font-style="normal">•</text>
+<text x="670" y="718" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">US red-only: red counts only if CLIP</text>
+<text x="670" y="736" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">p ≥ 0.5; a fire truck scored 0.02–0.24.</text>
+<text x="654" y="763" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#C0392B" text-anchor="start" font-style="normal">•</text>
+<text x="670" y="763" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">Fast pass: only 1 on/off cycle in the</text>
+<text x="670" y="781" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">1 s window → below min_cycles = 2.</text>
+<text x="654" y="808" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#C0392B" text-anchor="start" font-style="normal">•</text>
+<text x="670" y="808" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">Reflections blink in sync with real lights;</text>
+<text x="670" y="826" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">the checks that drop them are off.</text>
+<text x="654" y="853" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#C0392B" text-anchor="start" font-style="normal">•</text>
+<text x="670" y="853" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">Daytime blown-out lights: the bright</text>
+<text x="670" y="871" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">check runs only in dark scenes.</text>
+<text x="654" y="898" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#C0392B" text-anchor="start" font-style="normal">•</text>
+<text x="670" y="898" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">CLIP domain shift on small/night crops;</text>
+<text x="670" y="916" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">thresholds are still guesses.</text>
+<text x="654" y="943" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#C0392B" text-anchor="start" font-style="normal">•</text>
+<text x="670" y="943" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">Stale scoreboard: always re-run eval</text>
+<text x="670" y="961" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">on the current tree before tuning.</text>
+<rect x="1172" y="650" width="536" height="340" rx="12" fill="#FFF7E6" stroke="#C98A00" stroke-width="1.8"/>
+<text x="1194" y="686" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="18" font-weight="bold" fill="#C98A00" text-anchor="start" font-style="normal">DECISION RULE</text>
+<text x="1194" y="718" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#C98A00" text-anchor="start" font-style="normal">•</text>
+<text x="1210" y="718" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">p ≥ 0.5 (high): alert on blue OR red</text>
+<text x="1194" y="745" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#C98A00" text-anchor="start" font-style="normal">•</text>
+<text x="1210" y="745" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">0.2–0.5 (mid): blue only if mid_alerts — off</text>
+<text x="1194" y="772" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#C98A00" text-anchor="start" font-style="normal">•</text>
+<text x="1210" y="772" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">&lt; 0.2 (low): never alert</text>
+<text x="1194" y="799" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#C98A00" text-anchor="start" font-style="normal">•</text>
+<text x="1210" y="799" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">unknown (&lt; 24 px): only if unknown_alerts — off</text>
+<text x="1194" y="834" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#C98A00" text-anchor="start" font-style="normal">•</text>
+<text x="1210" y="834" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">Siren heard: fewer cycles required,</text>
+<text x="1210" y="852" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">red allowed, +0.1 confidence</text>
+<text x="1194" y="879" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#C98A00" text-anchor="start" font-style="normal">•</text>
+<text x="1210" y="879" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">Hold 1 s after the last flash; drop neighbours</text>
+<text x="1210" y="897" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start" font-style="normal">within 0.5× width of a high vehicle</text>
+<line x1="92" y1="1024" x2="1708" y2="1024" stroke="#D5DBE1" stroke-width="1"/>
+<text x="92" y="1052" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#5B6B7A" text-anchor="start" font-style="normal">Measured 2026-12-01 · 97 tests pass (3 skipped: OCR/YAMNet models absent) · 26 labelled clips</text>
+<text x="1708" y="1052" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#5B6B7A" text-anchor="end" font-style="normal">read docs/PROJECT-MAP.md · run scripts/play.py to watch it live</text>
+<text x="92" y="1078" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#8A94A0" text-anchor="start" font-style="normal">Colour: grey = I/O · blue = model · green = pure logic · amber = gate/decision</text>
+<text x="92" y="1102" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#8A94A0" text-anchor="start" font-style="normal">Intel path: gvadetect → gvapython (same tracker + logic) → vah264enc; no gvatrack by design</text>
+</svg>

@@ -22,7 +22,11 @@ from src.config import load_config
 from src.detect.yolo import YoloDetector
 from src.fps import FpsMeter
 from src.output import JsonlWriter, build_record
-from src.pipeline import EmergencyPipeline
+from src.audio.listener import open_siren_listener
+from src.flash import FlashState, analyze_frame, prune
+from src.output import annotate
+from src.tracking import IouTracker
+from src.ui.explain import explain
 
 ROOT = Path(__file__).resolve().parents[2]
 INDEX = Path(__file__).with_name("index.html")
@@ -39,7 +43,7 @@ class Job:
         self.jpeg: bytes = b""
         self.state: dict = {"status": "starting", "clip": video.name, "frame": 0, "total": 0, "fps": 0.0,
                             "emergency_active": False, "first_alert_frame": None, "first_alert_s": None,
-                            "alert_frames": 0, "record": {"emergency_active": False, "vehicles": []},
+                            "alert_frames": 0, "record": {"emergency_active": False, "vehicles": []}, "why": None,
                             "timeline": [], "error": None, "src_fps": 0.0, "size": [0, 0]}
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
@@ -59,19 +63,42 @@ class Job:
             self._set(total=int(cap.get(cv2.CAP_PROP_FRAME_COUNT)), src_fps=src_fps, size=[w, h],
                       status="loading models")
             detector = YoloDetector(cfg.detector)
-            pipe = EmergencyPipeline(cfg, src_fps, (w, h), self.video)
+            listener, _ = open_siren_listener(self.video, cfg)
+            tracker = IouTracker(cfg.tracker, frame_size=(w, h))
+            state, decider = FlashState(), None
+            if cfg.classifier.enabled:  # flash x CLIP "is it an emergency vehicle?"
+                from src.classify.decision import EmergencyDecider
+
+                decider = EmergencyDecider(cfg, src_fps)
             meter, fps, idx, t0 = FpsMeter(), None, 0, time.perf_counter()
+            first_alert, alerts = None, 0
             self._set(status="running")
             with JsonlWriter(self.out_dir / f"{self.video.stem}.jsonl") as jw:
                 while not self.stop_flag.is_set():
                     ok, frame = cap.read()
                     if not ok:
                         break
-                    dets = [d.box for d in detector(frame)] if idx % cfg.detector.inference_interval == 0 else None
-                    result = pipe.step(frame, dets)
+                    if idx % cfg.detector.inference_interval == 0:
+                        boxes, ids = tracker.update([d.box for d in detector(frame)])
+                    else:
+                        boxes, ids = tracker.predict()
+                    siren = listener.heard_at((idx + 1) / src_fps) if listener else False
+                    if decider is not None:
+                        result = decider.step(frame, boxes, ids, siren=siren)
+                    else:
+                        result = analyze_frame(frame, boxes, ids, state, src_fps, cfg.flash, siren=siren)
+                        prune(state, cfg.tracker.max_missed_frames)
                     record = build_record(result)
                     jw.write(record)
-                    pipe.draw(frame, result, fps)
+                    # explain before drawing, so the crops are the clean frame
+                    why = explain(frame, result, decider.blue_state if decider else state, cfg.flash,
+                                  decider.p if decider else None)
+                    if result.emergency_active:
+                        alerts += 1
+                        first_alert = idx if first_alert is None else first_alert
+                    annotate(frame, result, fps if cfg.output.fps_overlay else None, cfg.output.draw_all_tracks)
+                    if decider is not None:
+                        decider.draw(frame)
                     fps = meter.tick()
                     idx += 1
                     ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
@@ -81,17 +108,17 @@ class Job:
                         tl = self.state["timeline"]
                         if len(tl) < TIMELINE_MAX:
                             tl.append(int(result.emergency_active))
-                        fa = pipe.first_alert
-                        self.state.update(frame=idx, fps=round(fps or 0.0, 1), record=record,
-                                          emergency_active=result.emergency_active, alert_frames=pipe.alert_frames,
-                                          first_alert_frame=fa,
-                                          first_alert_s=None if fa is None else round(fa / src_fps, 2))
+                        self.state.update(frame=idx, fps=round(fps or 0.0, 1), record=record, why=why,
+                                          emergency_active=result.emergency_active, alert_frames=alerts,
+                                          first_alert_frame=first_alert,
+                                          first_alert_s=None if first_alert is None else round(first_alert / src_fps, 2))
                     if self.realtime:  # pace to the source frame rate so it plays like video
                         delay = idx / src_fps - (time.perf_counter() - t0)
                         if delay > 0:
                             time.sleep(delay)
             cap.release()
-            pipe.close()
+            if listener:
+                listener.close()
             self._set(status="stopped" if self.stop_flag.is_set() else "done")
         except Exception as e:  # surface to the UI instead of dying silently
             self._set(status="error", error=f"{type(e).__name__}: {e}")

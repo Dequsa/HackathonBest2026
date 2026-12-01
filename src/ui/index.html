@@ -46,6 +46,22 @@ pre{margin:0;max-height:220px;overflow:auto;font:11.5px/1.5 ui-monospace,SFMono-
   background:#0e131d;border:1px solid var(--line);border-radius:10px;padding:10px}
 .side{display:flex;flex-direction:column;gap:16px}
 .err{color:var(--red);margin-top:8px;font-size:12px}
+.why{margin-top:16px}
+.stages{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.stg{flex:1;min-width:86px;background:#0e131d;border:1px solid var(--line);border-radius:10px;padding:7px 9px;transition:.2s}
+.stg b{display:block;font-size:12px}.stg span{font-size:11px;color:var(--mut)}
+.stg.on{border-color:var(--blue);background:#14213b;box-shadow:0 0 14px rgba(59,130,246,.35)}
+.stg.on.hot{border-color:var(--red);background:#2a1519;box-shadow:0 0 14px rgba(255,69,58,.4)}
+.views{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.views figure{margin:0}.views img{height:84px;border-radius:8px;border:1px solid var(--line);display:block;background:#000;image-rendering:pixelated}
+.views figcaption{font-size:11px;color:var(--mut);margin-top:4px}
+.reason{font-size:15px;font-weight:500;margin:2px 0 12px}
+.chk2{display:grid;grid-template-columns:130px 1fr 150px;gap:10px;align-items:center;margin:6px 0;font-size:12px}
+.meter{height:6px;background:var(--line);border-radius:3px;overflow:hidden}.meter i{display:block;height:100%;background:var(--mut)}
+.ok .meter i{background:var(--green)}.ok .val{color:var(--green)}.no .val{color:var(--mut)}
+.val{font-variant-numeric:tabular-nums;text-align:right}
+.trace{width:100%;height:70px;display:block;background:#0e131d;border-radius:8px;margin-top:10px}
+.legend{font-size:11px;color:var(--mut);margin-top:4px}
 </style>
 </head>
 <body>
@@ -63,6 +79,17 @@ pre{margin:0;max-height:220px;overflow:auto;font:11.5px/1.5 ui-monospace,SFMono-
       <div class="bar"><i id="prog"></i></div>
       <small style="color:var(--mut)" id="status">idle</small>
       <div class="err" id="err"></div>
+    </div>
+    <div class="card why">
+      <div class="lbl">Reasoning · what the detector is thinking right now</div>
+      <div class="stages" id="stages"></div>
+      <div class="views" id="views"></div>
+      <div class="reason" id="reason">Waiting for a vehicle…</div>
+      <div id="checks"></div>
+      <canvas class="trace" id="trace" width="900" height="70"></canvas>
+      <div class="legend">Light score of the focus vehicle: <span style="color:#e6eaf2">total</span> ·
+        <span style="color:#3b82f6">left half</span> · <span style="color:#ff9f0a">right half</span>
+        (alternating halves = emergency, in sync = hazard lights)</div>
     </div>
   </section>
   <aside class="side">
@@ -124,6 +151,30 @@ function drawTimeline(tl,total){
   for(let i=0;i<tl.length;i++) if(tl[i]) g.fillRect(i*w,0,Math.max(w,1),H);
   g.fillStyle='#3b82f6';g.fillRect(tl.length*w,0,2,H);
 }
+function drawTrace(f){
+  const c=$('trace'),g=c.getContext('2d'),W=c.width,H=c.height;g.clearRect(0,0,W,H);
+  if(!f||!f.trace.length)return;
+  const mx=Math.max(1e-6,...f.trace,...f.left,...f.right);
+  const line=(a,col,lw)=>{g.beginPath();g.strokeStyle=col;g.lineWidth=lw;
+    a.forEach((v,i)=>{const x=i*W/Math.max(a.length-1,1),y=H-4-(H-8)*v/mx;i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke()};
+  line(f.left,'#3b82f6',1.5);line(f.right,'#ff9f0a',1.5);line(f.trace,'#e6eaf2',2.5);
+}
+function renderWhy(w,on){
+  if(!w)return;
+  $('stages').innerHTML=w.stages.map(s=>`<div class="stg ${s.on?'on':''} ${s.on&&(s.name==='Decision')?'hot':''}"><b>${s.name}</b><span>${s.info}</span></div>`).join('');
+  const f=w.focus;
+  if(!f){$('views').innerHTML='';$('checks').innerHTML='';$('reason').textContent='No vehicle in view.';drawTrace(null);return}
+  const v=f.views||{},fig=(k,t)=>v[k]?`<figure><img src="data:image/jpeg;base64,${v[k]}"><figcaption>${t}</figcaption></figure>`:'';
+  $('views').innerHTML=fig('roof','roof band (input)')+fig('blue','blue-light mask')+fig('bright','brightness mask (any colour)');
+  $('reason').textContent=`#${f.id}: ${f.reason}`+(f.clip_p!=null?` CLIP says p=${f.clip_p} that it is an emergency vehicle.`:'');
+  const rows=f.checks.slice();
+  if(f.bright)rows.push({name:'Brightness flash',value:f.bright.cycles,need:'cycles',ok:f.bright.flashing,unit:`cyc @ ${f.bright.hz} Hz`});
+  if(f.clip_p!=null)rows.push({name:'CLIP emergency p',value:f.clip_p,need:'≥ 0.5',ok:f.clip_p>=0.5,unit:''});
+  rows.push({name:'Siren (audio)',value:w.siren?1:0,need:'bonus',ok:w.siren,unit:w.siren?'heard':'none'});
+  $('checks').innerHTML=rows.map(r=>{const pct=Math.min(100,Math.abs(r.value)*(r.name.includes('CLIP')?100:r.name.includes('sync')?100:r.name==='Rhythm'?16:r.name.includes('swing')?600:30));
+    return `<div class="chk2 ${r.ok?'ok':'no'}"><span>${r.ok?'✓':'○'} ${r.name}</span><div class="meter"><i style="width:${pct}%"></i></div><span class="val">${r.value} ${r.unit} <small style="color:var(--mut)">(${r.need})</small></span></div>`}).join('');
+  drawTrace(f);
+}
 async function poll(){
   try{
     const s=await api('/api/state');
@@ -143,7 +194,7 @@ async function poll(){
       $('prog').style.width=(s.total?100*s.frame/s.total:0)+'%';
       $('json').textContent=JSON.stringify(s.record,null,1);
       $('err').textContent=s.error||'';
-      drawTimeline(s.timeline||[],s.total);
+      drawTimeline(s.timeline||[],s.total);renderWhy(s.why,on);
     }
   }catch(e){}
   setTimeout(poll,250);

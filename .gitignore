@@ -5,6 +5,20 @@ build/
 dist/
 wheels/
 *.egg-info
+.pytest_cache/
 
 # Virtual environments
 .venv
+
+# Data, models and outputs (don't commit large files)
+clips/*
+!clips/.gitkeep
+models/*
+!models/.gitkeep
+out/
+*.pt
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

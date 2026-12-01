@@ -1,0 +1,56 @@
+# All tunable thresholds live here. Logic code must not hardcode these.
+
+detector:
+  model_xml: models/yolo11n_int8_openvino_model/yolo11n.xml
+  device: CPU              # CPU | GPU | NPU | AUTO
+  input_size: 640
+  conf_threshold: 0.35
+  nms_iou: 0.5
+  class_ids: [2, 5, 7]     # COCO: car, bus, truck
+  inference_interval: 1    # run detector every N frames (tracker fills the gaps)
+
+tracker:
+  iou_match: 0.3
+  max_missed_frames: 15
+
+flash:
+  # Roof band: top fraction of the vehicle box, optionally extended above it
+  roof_band_frac: 0.35
+  roof_extend_up_frac: 0.15
+  roi_size: [96, 32]       # (width, height) the roof band is resized to
+
+  # HSV (OpenCV hue 0-179)
+  blue_hue: [100, 130]
+  red_hue_low: [0, 8]
+  red_hue_high: [172, 179]
+  sat_min: 120
+  val_min: 170
+  dilate_px: 2
+  use_red: false           # PL/EU: blue only. Red-only flashing is suspicious.
+
+  # Frame differencing
+  diff_lag_frames: 2
+  diff_threshold: 40
+
+  # Blobs -> lightbar box
+  min_blob_area: 4
+
+  # Temporal decision
+  window_s: 1.0
+  min_samples: 8
+  min_swing: 0.04          # max - min of lit fraction within the window
+  min_cycles: 2            # full on/off cycles (TTAL vs FP trade-off)
+  min_hz: 1.0
+  max_hz: 6.0
+  hysteresis_on: 0.6       # fraction of window range counted as "on"
+  hysteresis_off: 0.4      # ... and as "off"
+  swing_saturation: 2.0    # swing of N * min_swing gives full swing score
+  antiphase_corr: -0.3     # left/right correlation at or below -> alternating lights
+  antiphase_bonus: 0.15
+  hazard_sync_corr: 0.7    # left/right correlation at or above -> looks like hazards
+  hazard_sync_penalty: 0.3
+  min_confidence: 0.5
+
+output:
+  fps_overlay: true
+  draw_all_tracks: false

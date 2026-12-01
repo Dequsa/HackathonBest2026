@@ -1,0 +1,91 @@
+"""Typed loader for config.yaml."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, fields
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+
+@dataclass(frozen=True)
+class DetectorConfig:
+    model_xml: str = "models/yolo11n_int8_openvino_model/yolo11n.xml"
+    device: str = "CPU"
+    input_size: int = 640
+    conf_threshold: float = 0.35
+    nms_iou: float = 0.5
+    class_ids: tuple[int, ...] = (2, 5, 7)
+    inference_interval: int = 1
+
+
+@dataclass(frozen=True)
+class TrackerConfig:
+    iou_match: float = 0.3
+    max_missed_frames: int = 15
+
+
+@dataclass(frozen=True)
+class FlashConfig:
+    roof_band_frac: float = 0.35
+    roof_extend_up_frac: float = 0.15
+    roi_size: tuple[int, int] = (96, 32)
+    blue_hue: tuple[int, int] = (100, 130)
+    red_hue_low: tuple[int, int] = (0, 8)
+    red_hue_high: tuple[int, int] = (172, 179)
+    sat_min: int = 120
+    val_min: int = 170
+    dilate_px: int = 2
+    use_red: bool = False
+    diff_lag_frames: int = 2
+    diff_threshold: int = 40
+    min_blob_area: int = 4
+    window_s: float = 1.0
+    min_samples: int = 8
+    min_swing: float = 0.04
+    min_cycles: int = 2
+    min_hz: float = 1.0
+    max_hz: float = 6.0
+    hysteresis_on: float = 0.6
+    hysteresis_off: float = 0.4
+    swing_saturation: float = 2.0
+    antiphase_corr: float = -0.3
+    antiphase_bonus: float = 0.15
+    hazard_sync_corr: float = 0.7
+    hazard_sync_penalty: float = 0.3
+    min_confidence: float = 0.5
+
+
+@dataclass(frozen=True)
+class OutputConfig:
+    fps_overlay: bool = True
+    draw_all_tracks: bool = False
+
+
+@dataclass(frozen=True)
+class Config:
+    detector: DetectorConfig = field(default_factory=DetectorConfig)
+    tracker: TrackerConfig = field(default_factory=TrackerConfig)
+    flash: FlashConfig = field(default_factory=FlashConfig)
+    output: OutputConfig = field(default_factory=OutputConfig)
+
+
+def _build(cls: type, raw: dict[str, Any] | None) -> Any:
+    raw = raw or {}
+    known = {f.name for f in fields(cls)}
+    unknown = set(raw) - known
+    if unknown:
+        raise ValueError(f"Unknown keys for {cls.__name__}: {sorted(unknown)}")
+    # YAML lists -> tuples so the dataclasses stay hashable/immutable
+    return cls(**{k: tuple(v) if isinstance(v, list) else v for k, v in raw.items()})
+
+
+def load_config(path: str | Path = "config.yaml") -> Config:
+    raw = yaml.safe_load(Path(path).read_text()) or {}
+    return Config(
+        detector=_build(DetectorConfig, raw.get("detector")),
+        tracker=_build(TrackerConfig, raw.get("tracker")),
+        flash=_build(FlashConfig, raw.get("flash")),
+        output=_build(OutputConfig, raw.get("output")),
+    )

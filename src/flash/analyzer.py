@@ -1,0 +1,114 @@
+"""Per-frame entry point shared by both runners.
+
+`analyze_frame(frame, boxes, track_ids, state, fps, cfg)` is the only function
+runners call. All per-track history lives in `FlashState`, which the caller owns.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Sequence
+
+import cv2
+import numpy as np
+
+from src.config import FlashConfig
+from src.flash.blobs import blobs_bbox, roi_to_frame
+from src.flash.color import Box, change_mask, emergency_color_mask, extract_roi, roof_band
+from src.flash.temporal import FlashVerdict, decide
+
+
+@dataclass
+class TrackHistory:
+    scores: deque[float]
+    left: deque[float]
+    right: deque[float]
+    rois: deque[np.ndarray]
+    last_lightbar: Box | None = None
+    last_frame: int = 0
+
+
+@dataclass
+class FlashState:
+    frame_idx: int = 0
+    tracks: dict[int, TrackHistory] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class VehicleResult:
+    track_id: int
+    box: Box
+    confidence: float
+    lightbar_box: Box | None
+    verdict: FlashVerdict
+
+
+@dataclass(frozen=True)
+class FrameResult:
+    emergency_active: bool
+    vehicles: list[VehicleResult]  # flashing vehicles only
+    all_tracks: list[VehicleResult]  # every analysed track (for debug drawing)
+
+
+def _new_history(fps: float, cfg: FlashConfig) -> TrackHistory:
+    win = max(cfg.min_samples, int(round(cfg.window_s * fps)))
+    return TrackHistory(
+        scores=deque(maxlen=win),
+        left=deque(maxlen=win),
+        right=deque(maxlen=win),
+        rois=deque(maxlen=max(1, cfg.diff_lag_frames)),
+    )
+
+
+def _lit_fraction(mask: np.ndarray) -> float:
+    return float(np.count_nonzero(mask)) / mask.size
+
+
+def analyze_frame(
+    frame: np.ndarray,
+    boxes: Sequence[Box],
+    track_ids: Sequence[int],
+    state: FlashState,
+    fps: float,
+    cfg: FlashConfig,
+) -> FrameResult:
+    results: list[VehicleResult] = []
+    for box, tid in zip(boxes, track_ids):
+        band = roof_band(box, frame.shape, cfg)
+        if band is None:
+            continue
+        hist = state.tracks.get(tid) or _new_history(fps, cfg)
+        state.tracks[tid] = hist
+        hist.last_frame = state.frame_idx
+
+        roi = extract_roi(frame, band, cfg)
+        color = emergency_color_mask(roi, cfg)
+        half = color.shape[1] // 2
+        hist.scores.append(_lit_fraction(color))
+        hist.left.append(_lit_fraction(color[:, :half]))
+        hist.right.append(_lit_fraction(color[:, half:]))
+
+        # Lightbar = coloured pixels that also changed recently (drops static blue).
+        # rois[0] is exactly diff_lag_frames old once the deque is full.
+        if cfg.diff_lag_frames > 0 and len(hist.rois) == cfg.diff_lag_frames:
+            moving = change_mask(roi, hist.rois[0], cfg)
+            lb_mask = cv2.bitwise_and(color, moving)
+            lb = blobs_bbox(lb_mask, cfg.min_blob_area)
+            if lb is not None:
+                hist.last_lightbar = roi_to_frame(lb, band, cfg.roi_size)
+        hist.rois.append(roi)
+
+        verdict = decide(hist.scores, hist.left, hist.right, fps, cfg)
+        results.append(VehicleResult(tid, tuple(box), verdict.confidence, hist.last_lightbar, verdict))
+
+    state.frame_idx += 1
+    flashing = [r for r in results if r.verdict.flashing]
+    return FrameResult(bool(flashing), flashing, results)
+
+
+def prune(state: FlashState, max_missed_frames: int) -> None:
+    """Drop history for tracks not seen recently."""
+    cutoff = state.frame_idx - max_missed_frames
+    for tid in [t for t, h in state.tracks.items() if h.last_frame < cutoff]:
+        del state.tracks[tid]

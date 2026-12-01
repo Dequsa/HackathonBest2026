@@ -67,6 +67,12 @@ class FlashConfig:
     min_confidence: float = 0.5
     alert_hold_s: float = 1.0
     lightbar_hold_s: float = 0.5
+    # Stable lightbar box (src/flash/lightbar_box.py): union of lit pixels over this window,
+    # so the box covers the whole bar, not just the lamp lit right now. 0 = per-frame box.
+    lightbar_accum_s: float = 1.0
+    lightbar_min_hits: int = 2     # a pixel must be lit in this many frames of the window
+    lightbar_min_hit_frac: float = 0.4  # ... and in >= this share of the most-lit pixel's frames
+    lightbar_smooth: float = 0.35  # EMA weight of the newest box (1 = no smoothing)
     # Screen areas to ignore, as (x0, y0, x1, y1) fractions of the frame, e.g. a channel
     # logo or a dashcam timestamp overlay that would otherwise look like lights.
     ignore_regions: tuple[tuple[float, float, float, float], ...] = ()

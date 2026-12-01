@@ -26,6 +26,7 @@ from src.flash.color import (
     roof_band,
     scene_brightness,
 )
+from src.flash.lightbar_box import LightbarAccumulator
 from src.flash.temporal import FlashVerdict, decide
 
 
@@ -44,6 +45,7 @@ class TrackHistory:
     # Lightbar kept in ROI coordinates so it follows the vehicle as its box moves.
     lightbar_roi: Box | None = None
     lightbar_frame: int = 0
+    lightbar_acc: LightbarAccumulator | None = None  # None -> per-frame box (lightbar_accum_s: 0)
     flash_frame: int | None = None  # last frame with a flashing verdict
     flash_conf: float = 0.0
 
@@ -86,6 +88,13 @@ def _new_history(fps: float, cfg: FlashConfig) -> TrackHistory:
         bright_left=deque(maxlen=win),
         bright_right=deque(maxlen=win),
         box_blue=deque(maxlen=win),
+        lightbar_acc=LightbarAccumulator(
+            window=max(1, int(round(cfg.lightbar_accum_s * fps))),
+            min_hits=cfg.lightbar_min_hits,
+            min_hit_frac=cfg.lightbar_min_hit_frac,
+            smooth=cfg.lightbar_smooth,
+            min_blob_area=cfg.min_blob_area,
+        ) if cfg.lightbar_accum_s > 0 else None,
     )
 
 
@@ -161,9 +170,16 @@ def analyze_frame(
         if cfg.diff_lag_frames > 0 and len(hist.rois) == cfg.diff_lag_frames:
             moving = change_mask(roi, hist.rois[0], cfg)
             lb_mask = cv2.bitwise_and(color, moving)
-            lb = blobs_bbox(lb_mask, cfg.min_blob_area)
+            if hist.lightbar_acc is not None:  # whole bar over a flash cycle, smoothed
+                lb = hist.lightbar_acc.update(lb_mask)
+                seen_now = lb is not None and blobs_bbox(lb_mask, cfg.min_blob_area) is not None
+            else:
+                lb = blobs_bbox(lb_mask, cfg.min_blob_area)
+                seen_now = lb is not None
             if lb is not None:
-                hist.lightbar_roi, hist.lightbar_frame = lb, idx
+                hist.lightbar_roi = lb  # shape: accumulated box
+            if seen_now:
+                hist.lightbar_frame = idx  # lightbar_hold_s counts from the last frame a lamp was lit
         hist.rois.append(roi)
 
         verdict = decide(hist.scores, hist.left, hist.right, fps, cfg, siren=siren)

@@ -70,6 +70,12 @@ flash:
   # Stability (output only; doesn't delay the first alert)
   alert_hold_s: 1.0        # keep a vehicle flagged this long after its last flashing verdict
   lightbar_hold_s: 0.5     # keep showing the lightbar box this long after the lights were last seen
+  # Stable lightbar box: union of lit pixels over ~one flash cycle, smoothed, so the box
+  # covers the whole bar instead of jumping between lamps. lightbar_accum_s: 0 = old per-frame box.
+  lightbar_accum_s: 1.0
+  lightbar_min_hits: 2     # pixel lit in at least this many frames of the window (drops one-off glints)
+  lightbar_min_hit_frac: 0.4  # ... and in >= 40% as many frames as the most-lit pixel (drops body reflections)
+  lightbar_smooth: 0.35    # EMA weight of the newest box (1 = no smoothing)
 
   # Screen areas to ignore, [x0, y0, x1, y1] as fractions of the frame (logos, timestamp
   # overlays). Keep empty for the real dashcam test; set per clip with --ignore-region.

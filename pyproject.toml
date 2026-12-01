@@ -1,7 +1,23 @@
 [project]
-name = "akcja-spucha"
+name = "HackathonBest2026"
 version = "0.1.0"
-description = "Add your description here"
+description = "Real-time active emergency vehicle detection on dashcam video with OpenVINO"
 readme = "README.md"
-requires-python = ">=3.14"
-dependencies = []
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "opencv-python",
+    "openvino",
+    "pyyaml",
+]
+
+[project.optional-dependencies]
+# Only needed once to export/quantise the YOLO model to OpenVINO IR.
+export = ["ultralytics", "nncf"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

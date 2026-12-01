@@ -50,7 +50,7 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
     print(siren_status)
     siren_frames = 0
 
-    tracker = IouTracker(cfg.tracker, frame_size=(w, h))  # predicted boxes stay inside the frame
+    tracker = IouTracker(cfg.tracker, frame_size=(w, h))  # keeps predicted boxes inside the frame
     state = FlashState()
     decider = None
     if cfg.classifier.enabled:  # flash x CLIP "is it an emergency vehicle?" (src/classify/decision.py)
@@ -77,7 +77,7 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
             siren = listener.heard_at((idx + 1) / src_fps) if listener else False
             siren_frames += siren
 
-            # One flash analysis per frame: via the CLIP decider, or directly without it.
+            # Exactly one analysis per frame: the classifier path runs its own (blue and red).
             if decider is not None:
                 result = decider.step(frame, boxes, ids, siren=siren)
             else:

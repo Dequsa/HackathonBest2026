@@ -39,7 +39,7 @@ def profile(video: Path, model_xml: str, device: str, interval: int, max_frames:
     w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     tmp = Path(tempfile.mkdtemp())
     writer = cv2.VideoWriter(str(tmp / "out.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), fps_src, (w, h))
-    tracker, state = IouTracker(cfg.tracker), FlashState()
+    tracker, state = IouTracker(cfg.tracker, frame_size=(w, h)), FlashState()
     t: dict[str, float] = defaultdict(float)
     n_dets = 0
     n = 0

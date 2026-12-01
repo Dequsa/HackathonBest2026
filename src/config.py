@@ -45,6 +45,7 @@ class FlashConfig:
     val_min: int = 170
     blue_excess_min: int = 30
     blue_excess_val_min: int = 150
+    blue_excess_contrast_min: int = 40
     dilate_px: int = 2
     use_red: bool = False
     diff_lag_frames: int = 2
@@ -74,6 +75,16 @@ class FlashConfig:
     siren_min_cycles: float = 1.5    # replaces min_cycles -> earlier alert
     siren_enables_red: bool = True   # count red lights too (US red/blue, red-only fire trucks)
     siren_conf_bonus: float = 0.1    # added to the confidence of vehicles that already flash
+    # Colour-blind brightness flicker over the whole vehicle box (blown-out lights)
+    bright_check: bool = True
+    bright_val_min: int = 240
+    bright_sat_max: int = 80
+    bright_min_swing: float = 0.004
+    blue_confirm_min: float = 0.001
+    box_size: tuple[int, int] = (64, 48)
+    bright_spot_frac: float = 0.15
+    bright_contrast_min: int = 40
+    bright_max_scene_brightness: float = 100.0
 
 
 @dataclass(frozen=True)

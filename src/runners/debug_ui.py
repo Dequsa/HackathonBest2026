@@ -7,7 +7,8 @@ Plain OpenCV window (no browser). Click a vehicle to inspect it.
 Keys:
   space  play / pause          .  step one frame (when paused)
   d      all YOLO detections   b  roof bands
-  m      light-colour mask     l  lightbar boxes
+  m      blue light mask       w  bright (any colour) mask
+  l      lightbar boxes
   n      select next track     r  reload config.yaml (and restart from here)
   f      fast (no frame pacing) s  save screenshot to out/
   q/esc  quit
@@ -26,7 +27,8 @@ import numpy as np
 from src.config import Config, load_config
 from src.detect.yolo import Detection, YoloDetector
 from src.flash import FlashState, FrameResult, VehicleResult, analyze_frame, prune
-from src.flash.color import blank_ignored, blank_other_vehicles, emergency_color_mask, roof_band
+from src.flash.color import (blank_ignored, blank_other_vehicles, bright_mask, emergency_color_mask, roof_band,
+                             scene_brightness)
 from src.fps import FpsMeter
 from src.tracking import IouTracker
 
@@ -48,8 +50,9 @@ class Viewer:
         self.fps = self.cap.get(cv2.CAP_PROP_FPS) or 30.0
         self.n_frames = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT))
         w, h = int(self.cap.get(3)), int(self.cap.get(4))
+        self.frame_wh = (w, h)
         self.scale = min(1280 / w, 720 / h)
-        self.show = {"d": True, "b": True, "m": True, "l": True}
+        self.show = {"d": True, "b": True, "m": True, "w": False, "l": True}
         self.playing, self.fast = True, False
         self.selected: int | None = None
         self.click: tuple[int, int] | None = None
@@ -66,7 +69,8 @@ class Viewer:
         self.reset()
 
     def reset(self) -> None:
-        self.tracker, self.state, self.meter = IouTracker(self.cfg.tracker), FlashState(), FpsMeter()
+        self.tracker = IouTracker(self.cfg.tracker, frame_size=self.frame_wh)
+        self.state, self.meter = FlashState(), FpsMeter()
         self.dets: list[Detection] = []
         self.idx = int(self.cap.get(cv2.CAP_PROP_POS_FRAMES))
         self.warm_from = self.idx  # temporal stats need ~window_s after a seek/reset
@@ -109,6 +113,20 @@ class Viewer:
                             self.s(d.box[0], d.box[3]), 0, 0.4, GREY, 1)
         for v in self.result.all_tracks:
             band = roof_band(v.box, f.shape, cfg)
+            if self.show["w"]:  # bright (any colour) pixels over the whole box, as the analyzer sees them
+                bx0, by0 = max(0, v.box[0]), max(0, v.box[1])
+                bx1, by1 = min(f.shape[1], v.box[2]), min(f.shape[0], v.box[3])
+                if bx1 - bx0 > 1 and by1 - by0 > 1:
+                    region = (bx0, by0, bx1, by1)
+                    m = bright_mask(f[by0:by1, bx0:bx1], cfg)
+                    blank_ignored(m, region, f.shape, cfg.ignore_regions)
+                    if cfg.exclusive_ownership:
+                        blank_other_vehicles(m, region, v.box, [t.box for t in self.result.all_tracks
+                                                                 if t.track_id != v.track_id])
+                    (sx0, sy0), (sx1, sy1) = self.s(bx0, by0), self.s(bx1, by1)
+                    big = cv2.resize(m, (sx1 - sx0, sy1 - sy0), interpolation=cv2.INTER_NEAREST)
+                    sub = view[sy0:sy1, sx0:sx1]
+                    sub[big[: sub.shape[0], : sub.shape[1]] > 0] = MAGENTA
             if band and self.show["m"]:
                 (sx0, sy0), (sx1, sy1) = self.s(*band[:2]), self.s(*band[2:])
                 if sx1 > sx0 and sy1 > sy0:
@@ -136,7 +154,7 @@ class Viewer:
         cv2.putText(view, "EMERGENCY ACTIVE" if active else "clear", (8, 20), 0, 0.6, RED if active else GREEN, 2)
         cv2.putText(view, bar, (200, 20), 0, 0.5, WHITE, 1)
         toggles = "  ".join(f"[{k}] {n}:{'on' if self.show[k] else 'off'}"
-                            for k, n in (("d", "dets"), ("b", "bands"), ("m", "mask"), ("l", "lightbar")))
+                            for k, n in (("d", "dets"), ("b", "bands"), ("m", "blue"), ("w", "bright"), ("l", "lightbar")))
         warm = self.idx - self.warm_from < self.cfg.flash.window_s * self.fps
         cv2.putText(view, toggles + ("   warming up (flash stats need about 1 s)..." if warm else ""), (8, 40), 0, 0.42, GREY, 1)
 
@@ -149,6 +167,10 @@ class Viewer:
             others = [t.box for t in self.result.all_tracks if t.track_id != v.track_id]
             blank_other_vehicles(mask, band, v.box, others)
         return mask
+
+    def scene_brightness(self) -> float:
+        """Same measure the analyzer uses to skip the bright check in daylight."""
+        return scene_brightness(self.frame)
 
     def lit_now(self, v: VehicleResult) -> float:
         hist = self.state.tracks.get(v.track_id)
@@ -188,25 +210,35 @@ class Viewer:
         hold_left = 0
         if hist and hist.flash_frame is not None:
             hold_left = int(cfg.alert_hold_s * self.fps) - (self.state.frame_idx - 1 - hist.flash_frame)
+        bv = v.bright_verdict
         rows = [
+            ("BLUE check (roof band)", None),
             (f"samples   {n} / need {cfg.min_samples}", n >= cfg.min_samples),
-            (f"lit now   {self.lit_now(v):.3f}", None),
             (f"swing     {vd.swing:.3f}  need >= {cfg.min_swing}", vd.swing >= cfg.min_swing),
             (f"cycles    {vd.cycles:.1f}    need >= {cfg.min_cycles}", vd.cycles >= cfg.min_cycles),
             (f"rate      {vd.hz:.1f} Hz  need {cfg.min_hz}-{cfg.max_hz}", cfg.min_hz <= vd.hz <= cfg.max_hz),
             (f"L/R corr  {vd.lr_corr:+.2f}  " + ("alternating (+)" if vd.lr_corr <= cfg.antiphase_corr
                                                   else "in sync, hazard? (-)" if vd.lr_corr >= cfg.hazard_sync_corr else ""), None),
-            (f"conf      {vd.confidence:.2f}  need >= {cfg.min_confidence}", vd.confidence >= cfg.min_confidence),
-            (f"FLASHING NOW" if vd.flashing else "not flashing now", vd.flashing),
-            (f"ACTIVE (hold {max(0, hold_left)} more frames)" if v.active and not vd.flashing
-             else "ACTIVE" if v.active else "not reported", v.active),
+            (f"conf      {vd.confidence:.2f}  -> {'FLASHING' if vd.flashing else 'no'}", vd.flashing),
+            (("BRIGHT check (whole box, near-white spots)" if bv is not None else
+              f"BRIGHT check skipped: scene {self.scene_brightness():.0f} > {cfg.bright_max_scene_brightness:g}")
+             if cfg.bright_check else "BRIGHT check: off", None),
         ]
+        if bv is not None:
+            rows += [
+                (f"swing {bv.swing:.3f}/{cfg.bright_min_swing}  cyc {bv.cycles:.1f}  {bv.hz:.1f} Hz",
+                 bv.swing >= cfg.bright_min_swing and bv.cycles >= cfg.min_cycles),
+                (f"blue seen in box: {'yes' if v.blue_seen else 'no'}  conf {bv.confidence:.2f}"
+                 f"  -> {'FLASHING' if bv.flashing and v.blue_seen else 'no'}", bv.flashing and v.blue_seen),
+            ]
+        rows.append((f"ACTIVE via {v.source}" if v.source else
+                     f"ACTIVE (hold {max(0, hold_left)} more frames)" if v.active else "not reported", v.active))
         for text, ok in rows:
             col = WHITE if ok is None else GREEN if ok else RED
             cv2.putText(p, ("OK  " if ok else "--  " if ok is False else "    ") + text, (10, y), 0, 0.48, col, 1)
             y += 20
         y += 6
-        for line in ("space play/pause  . step  click: select", "d b m l: layers  n: next track",
+        for line in ("space play/pause  . step  click: select", "d b m w l: layers  n: next track",
                      "r: reload config.yaml  f: fast  s: screenshot", "q: quit"):
             cv2.putText(p, line, (10, y), 0, 0.42, GREY, 1)
             y += 17

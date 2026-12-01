@@ -26,6 +26,19 @@ uv run --extra export python scripts/export_clip.py   # once: CLIP image encoder
 
 Set `classifier.enabled: false` to run without it; without the `ocr` extra the pipeline runs without OCR.
 
+## Try it on a random clip
+
+```bash
+uv run python scripts/play.py                  # debug viewer on a random clip from clips/
+uv run python scripts/play.py dev              # dev run: annotated video + JSONL in out/
+uv run python scripts/play.py --neg            # only clips without an emergency vehicle (--pos: with one)
+uv run python scripts/play.py --clip koszalin  # a clip whose name contains "koszalin"
+uv run python scripts/play.py --list           # list the clips
+```
+
+Add `--seed N` to get the same pick again; anything after `--` goes to the runner (e.g. `-- --start 5`).
+Debug viewer keys: space play/pause, `.` step, click a vehicle, `d b m w l` layers, `r` reload `config.yaml`, `q` quit.
+
 ## Intel box (Ubuntu + DL Streamer)
 
 ```bash

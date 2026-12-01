@@ -96,10 +96,9 @@ class EmergencyDecider:
         self.frame_idx = 0
         self._last_tracks: list[VehicleResult] = []
 
-    def step(
-        self, frame: np.ndarray, boxes: Sequence[Box], track_ids: Sequence[int], siren: bool = False
-    ) -> FrameResult:
-        """`siren`: heard on the audio track now (fewer cycles needed, confidence bonus)."""
+    def step(self, frame: np.ndarray, boxes: Sequence[Box], track_ids: Sequence[int],
+             siren: bool = False) -> FrameResult:
+        """`siren`: heard on the audio track this frame; lowers the bar for flashing vehicles."""
         max_missed = self.cfg.tracker.max_missed_frames
         blue = analyze_frame(frame, boxes, track_ids, self.blue_state, self.fps, self.blue_cfg, siren=siren)
         prune(self.blue_state, max_missed)

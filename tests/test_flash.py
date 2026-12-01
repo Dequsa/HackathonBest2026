@@ -199,6 +199,94 @@ def test_lights_on_the_nearer_vehicle_stay_with_it(cfg: FlashConfig) -> None:
     assert 2 in flagged(frames, replace(cfg, exclusive_ownership=False))
 
 
+WHITE = (255, 255, 255)
+AMBER = (0, 170, 255)  # BGR: indicator/hazard orange (hue ~20)
+
+
+def grille_frames(core: tuple[int, int, int], halo: bool, static_blue: bool = False) -> list[np.ndarray]:
+    """Two lights low on the vehicle (grille, outside the roof band) blinking at 4 Hz."""
+    frames, period = [], FPS / 4
+    x0, y0, x1, _ = CAR
+    for i in range(int(2 * FPS)):
+        f = np.full((H, W, 3), 40, np.uint8)
+        f[y0:, x0:x1] = (70, 70, 70)
+        if static_blue:
+            f[y0 + 60 : y0 + 70, x0 + 100 : x0 + 140] = BLUE  # e.g. a blue livery patch, never changes
+        on = (i % period) < period / 2
+        for lx in (x0 + 40, x1 - 60):
+            ly = y0 + 100
+            if on and halo:
+                f[ly - 4 : ly + 14, lx - 4 : lx + 24] = BLUE
+            f[ly : ly + 10, lx : lx + 20] = core if on else (60, 60, 60)
+        frames.append(f)
+    return frames
+
+
+def test_blown_out_grille_lights_with_blue_halo_are_detected(cfg: FlashConfig) -> None:
+    last = run(grille_frames(WHITE, halo=True), cfg)[-1]
+    assert last.emergency_active
+    assert "bright" in last.vehicles[0].source
+
+
+def test_white_flashing_without_any_blue_is_ignored(cfg: FlashConfig) -> None:
+    results = run(grille_frames(WHITE, halo=False), cfg)
+    assert not any(r.emergency_active for r in results)  # e.g. a headlight flash
+
+
+def test_amber_flashing_is_ignored_even_with_blue_on_the_car(cfg: FlashConfig) -> None:
+    results = run(grille_frames(AMBER, halo=False, static_blue=True), cfg)
+    assert not any(r.emergency_active for r in results)  # hazards / indicators
+
+
+def test_whole_body_brightness_changes_are_ignored(cfg: FlashConfig) -> None:
+    """Auto-exposure or sunlight on white/yellow paint changes a large area, not a small light."""
+    frames, period = [], FPS / 4
+    x0, y0, x1, y1 = CAR
+    for i in range(int(2 * FPS)):
+        f = np.full((H, W, 3), 40, np.uint8)
+        f[y0:y1, x0:x1] = (255, 255, 255) if (i % period) < period / 2 else (200, 200, 200)
+        f[y0 + 60 : y0 + 70, x0 + 100 : x0 + 140] = BLUE  # static blue livery
+        frames.append(f)
+    assert not any(r.emergency_active for r in run(frames, cfg))
+
+
+def test_bright_check_is_skipped_in_daylight(cfg: FlashConfig) -> None:
+    """In bright scenes the bright check caught reflections, so only the colour checks run."""
+    frames = grille_frames(WHITE, halo=True)
+    for f in frames:
+        f[f == 40] = 160  # daylight background (scene brightness well above the gate)
+    results = run(frames, cfg)
+    assert all(v.bright_verdict is None for r in results for v in r.all_tracks)
+    assert not results[-1].emergency_active  # grille lights: outside the roof band, no bright check
+
+
+def test_bright_check_can_be_switched_off(cfg: FlashConfig) -> None:
+    from dataclasses import replace
+
+    results = run(grille_frames(WHITE, halo=True), replace(cfg, bright_check=False))
+    assert not results[-1].emergency_active  # grille lights are outside the roof band
+
+
+def test_scene_brightness_ignores_letterbox_bars() -> None:
+    from src.flash.color import scene_brightness
+
+    day = np.full((360, 640, 3), 170, np.uint8)
+    boxed = np.zeros((1280, 720, 3), np.uint8)  # portrait video, landscape picture in the middle
+    boxed[440:840] = 170
+    assert abs(scene_brightness(boxed) - scene_brightness(day)) < 5  # still daylight, not "dark"
+    assert scene_brightness(np.zeros((360, 640, 3), np.uint8)) == 0.0
+
+
+def test_pale_blue_reflection_is_not_a_light(cfg: FlashConfig) -> None:
+    from src.flash.color import emergency_color_mask
+
+    roi = np.full((40, 120, 3), (150, 150, 150), np.uint8)  # silver roof in daylight
+    roi[5:30, 10:110] = (185, 150, 140)  # large pale-blue sky reflection in the rear window
+    assert emergency_color_mask(roi, cfg).sum() == 0
+    roi[14:17, 40:80] = (250, 210, 190)  # a thin pale-blue LED that stands out
+    assert emergency_color_mask(roi, cfg)[14:17, 40:80].all()
+
+
 def test_count_transitions() -> None:
     assert count_transitions([0, 1, 0, 1, 0], 0.6, 0.4) == 4
     assert count_transitions([0.5] * 10, 0.6, 0.4) == 0

@@ -39,6 +39,8 @@ flash:
   # as lit when blue exceeds both red and green by this much and is bright enough.
   blue_excess_min: 30
   blue_excess_val_min: 150
+  blue_excess_contrast_min: 40  # ...and must stand out from its surroundings (top-hat), or blue sky
+                                #    reflected in glass/paint counts (test clips: reflection 16-34, real bar 40-215)
   dilate_px: 2
   use_red: false           # PL/EU: blue only. Red-only flashing is suspicious.
 
@@ -83,6 +85,20 @@ flash:
   siren_min_cycles: 1.5    # replaces min_cycles while a siren is heard -> earlier alert
   siren_enables_red: true  # count red lights too while a siren is heard (overrides use_red)
   siren_conf_bonus: 0.1    # added to the confidence of flashing vehicles
+
+  # Brightness flicker over the WHOLE vehicle box, near-white spots only: catches lights so
+  # overexposed they clip to white (night, close range) and grille/bumper lights.
+  # A bright-only flash counts only if some blue was seen in the box within window_s.
+  bright_check: true
+  bright_val_min: 240           # brightness (0-255) that counts as a blown-out light
+  bright_sat_max: 80            # near-white only (clipped light centres); coloured lights are the colour checks' job
+  bright_min_swing: 0.004       # bright share of the whole box; lights are small vs. a whole car
+  blue_confirm_min: 0.001       # min blue share of the box, seen at least once in the window
+  box_size: [64, 48]            # whole-box masks are shrunk to this (area-averaged) for the stats
+  bright_spot_frac: 0.15        # a light must be smaller than this share of the box (bright paint is not)
+  bright_contrast_min: 40       # ...and this much brighter than its surroundings (white top-hat)
+  bright_max_scene_brightness: 100  # only in dark scenes (mean of max(B,G,R), 0-255): in daylight the bright
+                                    # check caught reflections of real lights on nearby cars (tuned on test1: night 26-56, day 86-110)
 
 audio:
   enabled: true            # used only if the file has an audio track and ffmpeg is installed

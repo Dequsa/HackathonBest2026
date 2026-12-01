@@ -23,8 +23,14 @@ class DetectorConfig:
 @dataclass(frozen=True)
 class TrackerConfig:
     iou_match: float = 0.3
-    max_missed_frames: int = 15
-    coast_frames: int = 6
+    max_missed_frames: int = 45
+    coast_frames: int = 30  # confirmed tracks: report a missed track this long
+    short_coast_frames: int = 6  # unconfirmed tracks (fewer than min_hits_to_coast matches)
+    kalman: bool = True  # predict box motion; coast along the prediction instead of standing still
+    min_hits_to_coast: int = 3  # matched detections before a track counts as confirmed
+    reassoc_dist: float = 0.5  # 2nd pass: centre distance / box size to re-match (0 = off)
+    kalman_pos_std: float = 0.05  # position noise as a fraction of box size
+    kalman_vel_std: float = 0.00625  # velocity noise (per frame) as a fraction of box size
 
 
 @dataclass(frozen=True)

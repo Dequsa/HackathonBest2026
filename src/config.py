@@ -35,7 +35,7 @@ class TrackerConfig:
 
 @dataclass(frozen=True)
 class FlashConfig:
-    roof_band_frac: float = 0.35
+    roof_band_frac: float = 0.15
     roof_extend_up_frac: float = 0.15
     roi_size: tuple[int, int] = (96, 32)
     blue_hue: tuple[int, int] = (100, 130)
@@ -46,6 +46,7 @@ class FlashConfig:
     blue_excess_min: int = 30
     blue_excess_val_min: int = 150
     blue_excess_contrast_min: int = 40
+    blue_contrast_min: int = 0  # >0: saturated blue must also stand out (spot, not body paint)
     dilate_px: int = 2
     use_red: bool = False
     diff_lag_frames: int = 2
@@ -77,10 +78,11 @@ class FlashConfig:
     siren_conf_bonus: float = 0.1    # added to the confidence of vehicles that already flash
     # Colour-blind brightness flicker over the whole vehicle box (blown-out lights)
     bright_check: bool = True
+    bright_region: str = "roof"  # "box": whole vehicle, "roof": only the roof band (light bar area)
     bright_val_min: int = 240
     bright_sat_max: int = 80
     bright_min_swing: float = 0.004
-    blue_confirm_min: float = 0.001
+    blue_confirm_min: float = 0.01
     box_size: tuple[int, int] = (64, 48)
     bright_spot_frac: float = 0.15
     bright_contrast_min: int = 40

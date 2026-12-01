@@ -91,9 +91,16 @@ def _new_history(fps: float, cfg: FlashConfig) -> TrackHistory:
 
 def _box_masks(frame: np.ndarray, box: Box, others: Sequence[Box],
                cfg: FlashConfig) -> tuple[np.ndarray, np.ndarray] | None:
-    """Bright (any colour) and blue coverage over the whole vehicle box, shrunk to box_size."""
+    """Bright (any colour) and blue coverage over the vehicle box (or only its roof band when
+    bright_region is "roof"), shrunk to box_size."""
     h, w = frame.shape[:2]
-    x0, y0, x1, y1 = max(0, box[0]), max(0, box[1]), min(w, box[2]), min(h, box[3])
+    if cfg.bright_region == "roof":
+        band = roof_band(box, frame.shape, cfg)
+        if band is None:
+            return None
+        x0, y0, x1, y1 = band
+    else:
+        x0, y0, x1, y1 = max(0, box[0]), max(0, box[1]), min(w, box[2]), min(h, box[3])
     if x1 - x0 < 2 or y1 - y0 < 2:
         return None
     crop, region = frame[y0:y1, x0:x1], (x0, y0, x1, y1)

@@ -39,6 +39,15 @@ uv run python scripts/play.py --list           # list the clips
 Add `--seed N` to get the same pick again; anything after `--` goes to the runner (e.g. `-- --start 5`).
 Debug viewer keys: space play/pause, `.` step, click a vehicle, `d b m w l` layers, `r` reload `config.yaml`, `q` quit.
 
+## Scoring changes on the labelled clips
+
+```bash
+uv run python scripts/eval_clips.py --tag base                                  # all pos_* / neg_* clips
+uv run python scripts/eval_clips.py --tag try --set flash.max_hz=12 --compare base
+```
+
+YOLO boxes are cached in `out/cache/`, so later runs take a few minutes.
+
 ## Intel box (Ubuntu + DL Streamer)
 
 ```bash

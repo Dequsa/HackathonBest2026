@@ -25,7 +25,7 @@ tracker:
 
 flash:
   # Roof band: top fraction of the vehicle box, optionally extended above it
-  roof_band_frac: 0.35
+  roof_band_frac: 0.15     # top share of the box searched for lights (0.35 caught body paint and reflections)
   roof_extend_up_frac: 0.15
   roi_size: [96, 32]       # (width, height) the roof band is resized to
 
@@ -86,14 +86,16 @@ flash:
   siren_enables_red: true  # count red lights too while a siren is heard (overrides use_red)
   siren_conf_bonus: 0.1    # added to the confidence of flashing vehicles
 
-  # Brightness flicker over the WHOLE vehicle box, near-white spots only: catches lights so
-  # overexposed they clip to white (night, close range) and grille/bumper lights.
+  # Brightness flicker in the light-bar area, near-white spots only: catches lights so
+  # overexposed they clip to white (night, close range).
   # A bright-only flash counts only if some blue was seen in the box within window_s.
   bright_check: true
+  bright_region: roof           # "roof": only the light-bar area (roof band); "box": whole vehicle
+  blue_contrast_min: 0          # >0: saturated blue must also stand out; tested at 40, made alerts later
   bright_val_min: 240           # brightness (0-255) that counts as a blown-out light
   bright_sat_max: 80            # near-white only (clipped light centres); coloured lights are the colour checks' job
   bright_min_swing: 0.004       # bright share of the whole box; lights are small vs. a whole car
-  blue_confirm_min: 0.001       # min blue share of the box, seen at least once in the window
+  blue_confirm_min: 0.01        # min blue share of the searched area, seen at least once in the window
   box_size: [64, 48]            # whole-box masks are shrunk to this (area-averaged) for the stats
   bright_spot_frac: 0.15        # a light must be smaller than this share of the box (bright paint is not)
   bright_contrast_min: 40       # ...and this much brighter than its surroundings (white top-hat)

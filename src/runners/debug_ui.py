@@ -220,7 +220,7 @@ class Viewer:
             (f"L/R corr  {vd.lr_corr:+.2f}  " + ("alternating (+)" if vd.lr_corr <= cfg.antiphase_corr
                                                   else "in sync, hazard? (-)" if vd.lr_corr >= cfg.hazard_sync_corr else ""), None),
             (f"conf      {vd.confidence:.2f}  -> {'FLASHING' if vd.flashing else 'no'}", vd.flashing),
-            (("BRIGHT check (whole box, near-white spots)" if bv is not None else
+            ((f"BRIGHT check ({'roof band' if cfg.bright_region == 'roof' else 'whole box'}, near-white spots)" if bv is not None else
               f"BRIGHT check skipped: scene {self.scene_brightness():.0f} > {cfg.bright_max_scene_brightness:g}")
              if cfg.bright_check else "BRIGHT check: off", None),
         ]

@@ -139,3 +139,19 @@ tests/
 - No magic numbers in logic code; thresholds come from `config.yaml`.
 - Measure before optimising. Profile, then fix the actual bottleneck.
 - Keep the pipeline runnable end-to-end at all times. A working simple version beats a half-finished clever one.
+
+## Model routing (Claude Code)
+
+Delegate work to subagents on the cheapest model that can do it well. Use the Agent tool's `model` parameter (`haiku` / `sonnet` / `opus`).
+
+| Model | Use for | Examples |
+|---|---|---|
+| **Haiku** | Git and repo management | writing commit messages, `git add/commit/push`, branches, opening PRs, checking PR/CI status, `.gitignore`, moving/renaming files |
+| **Sonnet** | Easy, well-defined tasks | small edits and bug fixes with a clear cause, adding a config key, writing or updating tests, docstrings/README, running tests and reporting results, simple scripts |
+| **Opus** | Hard tasks and reasoning | designing or changing the flash-detection logic, tuning thresholds against false positives, debugging unclear failures, performance profiling, DL Streamer pipeline design, architecture decisions, reviewing tricky code |
+
+Rules:
+- If unsure whether a task is easy or hard, use Opus.
+- Break mixed work apart: Opus designs/implements the logic, Sonnet adds tests and docs, Haiku commits and pushes.
+- Give each subagent a self-contained brief (files, goal, what "done" looks like). It does not see this conversation.
+- Check a subagent's result before reporting it as done.

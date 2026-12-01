@@ -95,7 +95,7 @@ def build_pipeline(video: Path, out_dir: Path, config: Path, fps: float,
         "videoconvert",
         enc,
         "h264parse",
-        "mp4mux",
+        "mp4mux fragment-duration=1000",  # fragmented MP4: still playable if the run is cut short
         f"filesink location={shlex.quote(str(out_video))}",
     ])
 

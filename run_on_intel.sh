@@ -90,6 +90,8 @@ else
   dev_flags=(--devices split)
 fi
 
+trap 'echo; echo "== stopped (Ctrl+C); results so far in $OUT"; exit 130' INT
+
 mkdir -p "$OUT"
 echo "== ${#clips[@]} clips -> $OUT  (devices: ${dev_flags[*]} ${flags[*]-})"
 videos=()
@@ -102,11 +104,12 @@ for clip in "${clips[@]}"; do
   ./run.sh "$clip" --out "$OUT" "${dev_flags[@]}" ${flags[@]+"${flags[@]}"} > "$OUT/$name.log" 2>&1
   rc=$?
   secs=$(( $(date +%s) - start ))
-  fps=$(grep -o 'FpsCounter(overall[^)]*): total=[0-9.]*' "$OUT/$name.log" | tail -1 | grep -o '[0-9.]*$')
+  fps=$(grep -o 'pipeline [0-9.]* FPS' "$OUT/$name.log" | tail -1 | grep -o '[0-9.]*')
+  [[ -n "$fps" ]] || fps=$(grep -o 'FpsCounter(overall[^)]*): total=[0-9.]*' "$OUT/$name.log" | tail -1 | grep -o '[0-9.]*$')
   echo "   exit=$rc  ${secs}s  fps=${fps:-?}  log: $OUT/$name.log"
   [[ $rc -eq 0 ]] || tail -5 "$OUT/$name.log" | sed 's/^/   | /'
   video="$OUT/${name}_annotated.mp4"
-  if [[ -s "$video" ]]; then
+  if [[ $rc -eq 0 && -s "$video" ]]; then
     videos+=("$video")
     [[ "$PLAY" == "each" ]] && play "$video"
   fi

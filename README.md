@@ -13,6 +13,18 @@ The YOLO11n models (OpenVINO INT8 + FP16) are in `models/`, so no PyTorch is nee
 
 Outputs: `out/<name>_annotated.mp4` (with whole-pipeline FPS overlay) and `out/<name>.jsonl` (one record per frame).
 
+### Emergency-vehicle classifier (CLIP + optional OCR)
+
+Alerts are gated on "is it an emergency-services vehicle?" and red lights count for those vehicles
+(`classifier:` / `ocr:` in `config.yaml`, details in [docs/emergency-classifier.md](docs/emergency-classifier.md)):
+
+```bash
+uv sync --extra export --extra ocr
+uv run --extra export python scripts/export_clip.py   # once: CLIP image encoder -> models/clip_b32/
+```
+
+Set `classifier.enabled: false` to run without it; without the `ocr` extra the pipeline runs without OCR.
+
 ## Intel box (Ubuntu + DL Streamer)
 
 ```bash
@@ -25,6 +37,7 @@ python -m src.runners.dls clips/input.mp4 --out out/
 
 ```
 src/flash/       pure detection logic (HSV mask, blobs, temporal decision), shared by both runners
+src/classify/    CLIP emergency-vehicle classifier, OCR of lettering, final alert decision (dev runner)
 src/detect/      OpenVINO YOLO wrapper (dev runner)
 src/tracking.py  IoU tracker (dev runner; DL Streamer uses gvatrack)
 src/output/      JSON schema + JSONL writer + video annotation

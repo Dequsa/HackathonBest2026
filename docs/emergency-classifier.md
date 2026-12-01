@@ -70,6 +70,22 @@ Cost levers if needed: longer `interval_frames` once a track's tier is stable, s
 | Positive cases (real emergency vehicles, PL + US) | **not tested yet: waiting for clips** |
 | Presentation laptop (Core Ultra 7 165U) CPU/GPU/NPU timing | not measured yet |
 
+## Known limitations
+
+- Thresholds (`high`, `low`, `mid_min_flash_conf`) are guesses until tested on real clips.
+- **Partially hidden vehicles get uncertain scores.** A bus coming out from behind a tree scored
+  `p_emergency` 0.21 (mid tier, while 0.02-0.1 when fully visible); with strong blue flashing that
+  gave 2 alert frames on an ordinary bus (synthetic clip with the Kalman tracker merged in).
+  If real clips show this: raise `low` (e.g. 0.25) or skip classification of truncated boxes.
+- Unknown `p` (box under `min_box_px`, or not yet a suspect) keeps the old blue-only rule, so far
+  away vehicles are not gated and far away red-only (US) lights are not accepted.
+- Cost on the i5 CPU: CLIP ~40 ms per crop, OCR ~20-170 ms per read; NPU/GPU on the presentation
+  laptop not measured.
+- Only the dev runner is wired; the DL Streamer runner (`dls.py`, `gva_callback.py`) is not.
+- `uv.lock` was written by uv 0.13 (lock format 5): if `uv sync` complains, run `uv self update`.
+- rapidocr depends on `opencv-python-headless`, which would replace cv2 with a build without GUI
+  (debug viewer windows). `pyproject.toml` overrides it away (`[tool.uv] override-dependencies`).
+
 ## Checklist
 
 Data

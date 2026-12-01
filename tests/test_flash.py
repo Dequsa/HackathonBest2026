@@ -556,3 +556,18 @@ def test_jitter_pad_clips_to_the_frame(cfg: FlashConfig) -> None:
     history = frame_history(frame, replace(cfg, jitter_pad_frac=0.1), boxes=(box,))
     assert history.scores[-1] > 0.0
     assert history.left[-1] > 0.0 and history.right[-1] > 0.0
+
+
+def test_ownership_by_depth_gives_lights_of_car_behind_to_it() -> None:
+    from src.flash.color import blank_other_vehicles
+
+    front = (0, 100, 600, 500)      # big box of the car in front
+    behind = (200, 110, 400, 200)   # car behind, seen in the upper part of the front box
+    band = (0, 40, 600, 160)
+    mask = np.full((band[3] - band[1], band[2] - band[0]), 255, np.uint8)
+    blank_other_vehicles(mask, band, front, [behind], roof_frac=0.15)
+    y = 112 - band[1]  # light bar row at the top of the car behind
+    assert mask[y, 250] == 0 and mask[y, 100] == 255
+    mask2 = np.full_like(mask, 255)
+    blank_other_vehicles(mask2, band, front, [behind], roof_frac=0.0)  # old rule keeps it
+    assert mask2[y, 250] == 255

@@ -36,6 +36,8 @@ class TrackerConfig:
     cut_max_response: float = 0.0  # phase correlation below this = picture jumped (0 = off)
     cut_prev_min_response: float = 0.3  # ... and the frame pair before lined up at least this well
     cut_width: int = 160  # frames are compared at this width
+    coast_vel_decay: float = 1.0  # predicted velocity x this per missed frame (1 = keep full speed)
+    reassoc_size_ratio: float = 4.0  # 2nd pass: detection size within this ratio of the track's box
 
 
 @dataclass(frozen=True)
@@ -51,7 +53,6 @@ class FlashConfig:
     blue_excess_min: int = 30
     blue_excess_val_min: int = 150
     blue_excess_contrast_min: int = 40
-    blue_contrast_min: int = 0  # >0: saturated blue must also stand out (spot, not body paint)
     dilate_px: int = 2
     use_red: bool = False
     diff_lag_frames: int = 2
@@ -65,6 +66,7 @@ class FlashConfig:
     max_hz: float = 6.0
     hysteresis_on: float = 0.6
     hysteresis_off: float = 0.4
+    hysteresis_pct: float = 0.0  # >0: on/off levels from the (100-pct)..pct percentiles, not min..max
     swing_saturation: float = 2.0
     antiphase_corr: float = -0.3
     antiphase_bonus: float = 0.15
@@ -84,6 +86,7 @@ class FlashConfig:
     # logo or a dashcam timestamp overlay that would otherwise look like lights.
     ignore_regions: tuple[tuple[float, float, float, float], ...] = ()
     exclusive_ownership: bool = True
+    ownership_by_depth: bool = True  # lights in another vehicle's roof band inside this box are its own
     # While a siren is heard (audio can only lower the bar, never raise it):
     siren_min_cycles: float = 1.5    # replaces min_cycles -> earlier alert
     siren_enables_red: bool = True   # count red lights too (US red/blue, red-only fire trucks)
@@ -94,7 +97,9 @@ class FlashConfig:
     bright_val_min: int = 240
     bright_sat_max: int = 80
     bright_min_swing: float = 0.004
-    blue_confirm_min: float = 0.01
+    blue_confirm_min: float = 0.001
+    light_max_depth: float = 1.0   # whole-box checks look only at the top share of the box (1 = whole box)
+    blue_contrast_min: int = 0     # saturated blue must stand out from its surroundings (white top-hat), 0 = off
     box_size: tuple[int, int] = (64, 48)
     bright_spot_frac: float = 0.15
     bright_contrast_min: int = 40
@@ -142,6 +147,21 @@ class ClassifierConfig:
     mid_alerts: bool = False  # alert at all for low <= p < high (on real clips: mostly false alarms)
     unknown_alerts: bool = False  # alert for unclassified vehicles (too small) on blue flashing
     neighbour_gap: float = 0.5  # drop non-high alerts this close (x width) to a 'high' one (0 = off)
+    # Nested boxes: a reported box with >= nest_contain of its area inside another box.
+    nest_contain: float = 0.7      # 0 = off
+    nest_tie: float = 0.05         # two reported nested boxes: keep the higher p; within this, the smaller one
+    nest_swap_margin: float = 0.2  # report the outer box instead if it is 'high' and its p is this much higher
+    lightbar_owner_frac: float = 0.5  # drop an alert whose light bar lies this much inside another alert's box (0 = off)
+    reflection_sync_corr: float = 0.0  # alert flashing in step (corr >= this) with a flashing neighbour ... (0 = off)
+    reflection_max_ratio: float = 0.5  # ... and swinging less than this x as much: a reflection of it
+    dominant_gap: float = 0.25         # 'touching' = boxes within this x the wider box's width
+    dominant_penalty: float = 0.0      # p taken off an alert touching one with higher p (0 = off)
+    hold_needs_light: bool = False     # held alerts (not flashing this frame) need a light bar seen recently
+    spill_ratio: float = 0.0           # unowned blue next to the roof band > this x the vehicle's own: spill (0 = off)
+    spill_gap: float = 0.5             # how far beside the box to look, x box width
+    spill_hold_s: float = 1.0          # keep the vehicle marked as lit by spill this long
+    spill_exempt_p: float = 1.01       # vehicles with p >= this skip the spill check
+    min_reads_high: int = 1           # CLIP reads before a track may count as 'high' (1 = off; one-off spikes)
     interval_frames: int = 10  # re-classify a suspect track every N frames
     ema: float = 0.5  # weight of the newest p in the per-track running average
     suspect_swing_frac: float = 0.5  # classify a track once its light swing >= this * flash.min_swing

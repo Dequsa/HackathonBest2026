@@ -152,3 +152,67 @@ def test_tier_boundaries() -> None:
     assert tier(0.5, cc) == "high"
     assert tier(0.2, cc) == "mid"
     assert tier(0.19, cc) == "low"
+
+
+def _veh(tid: int, box: tuple, lightbar: tuple | None = None) -> VehicleResult:
+    return VehicleResult(tid, box, 0.8, lightbar, FlashVerdict(True, 0.8, 0.1, 3, 3, 0.0), True)
+
+
+def _decider(p: dict[int, float]) -> EmergencyDecider:
+    cfg = Config()
+    cfg = replace(cfg, classifier=replace(cfg.classifier, enabled=True))
+    d = EmergencyDecider(cfg, FPS, classifier=FakeClassifier(None))
+    d.p.update(p)
+    return d
+
+
+def test_nested_partial_box_dropped_for_surer_outer() -> None:
+    van, wheel = _veh(1, (0, 0, 400, 200)), _veh(2, (300, 120, 380, 190))
+    out = _decider({1: 0.97, 2: 0.58})._resolve_nested([van, wheel], [van, wheel])
+    assert [v.track_id for v in out] == [1]
+
+
+def test_nested_tie_keeps_inner_vehicle_behind() -> None:
+    front, police = _veh(1, (0, 0, 600, 300)), _veh(2, (150, 0, 350, 90))
+    out = _decider({1: 0.62, 2: 0.62})._resolve_nested([front, police], [front, police])
+    assert [v.track_id for v in out] == [2]
+
+
+def test_roof_box_swapped_for_unreported_outer_car() -> None:
+    roof = _veh(2, (100, 0, 200, 30))
+    car = replace(_veh(1, (50, 0, 300, 150)), active=False)
+    out = _decider({1: 0.92, 2: 0.52})._resolve_nested([roof], [car, roof])
+    assert [(v.track_id, v.box) for v in out] == [(1, car.box)]
+
+
+def test_borrowed_lightbar_dropped() -> None:
+    police = _veh(1, (300, 50, 450, 150), lightbar=(320, 50, 430, 70))
+    van = _veh(2, (100, 40, 320, 200), lightbar=(330, 55, 420, 70))  # its "light bar" is on the police car
+    out = _decider({1: 0.82, 2: 0.85})._drop_borrowed_lightbars([police, van])
+    assert [v.track_id for v in out] == [1]
+
+
+def test_weaker_synced_flasher_is_dropped_as_reflection() -> None:
+    cfg = Config()
+    cfg = replace(cfg, classifier=replace(cfg.classifier, enabled=True, reflection_sync_corr=0.8,
+                                          reflection_max_ratio=0.5))
+    d = EmergencyDecider(cfg, FPS, classifier=FakeClassifier(None))
+    d.p.update({1: 0.9, 2: 0.6})
+    wave = np.array([1.0, 0.0] * 10, np.float32)
+    for tid, amp in ((1, 0.5), (2, 0.1)):  # 2 flashes in step with 1, at a fifth of the swing
+        h = d.blue_state.tracks.setdefault(tid, type("H", (), {})())
+        h.scores, h.bright = list(wave * amp), []
+    police = replace(_veh(1, (0, 0, 100, 60)), source="blue")
+    car = replace(_veh(2, (120, 0, 220, 60)), source="blue")
+    out = d._drop_reflections([police, car], [police, car])
+    assert [v.track_id for v in out] == [1]
+
+
+def test_next_to_dominant_weak_dropped_strong_kept() -> None:
+    police = _veh(1, (100, 0, 200, 80))
+    van = _veh(2, (205, 0, 320, 90))     # touching, p 0.81 -> 0.46 < high: dropped
+    second = _veh(3, (0, 0, 95, 80))     # touching, p 0.90 -> 0.55: real, kept
+    d = _decider({1: 0.92, 2: 0.81, 3: 0.90})
+    d.cc = replace(d.cc, dominant_penalty=0.35, dominant_gap=0.25)
+    kept = {v.track_id for v in d._suppress_next_to_dominant([police, van, second])}
+    assert kept == {1, 3}

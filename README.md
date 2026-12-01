@@ -2,6 +2,8 @@
 
 Real-time **active emergency vehicle detection** on dashcam video, running locally on Intel hardware via OpenVINO (Edge AI Challenge hackathon). See [CLAUDE.md](CLAUDE.md) for requirements, scoring and design.
 
+Working with an AI agent? Start at [AGENTS.md](AGENTS.md) (operating protocol, delegation rules, role briefs in `docs/agents/`) and [docs/STATUS.md](docs/STATUS.md) (what works, what is broken, what is next).
+
 ## Main pipeline: DL Streamer in Docker
 
 ```bash
@@ -86,6 +88,7 @@ src/output/      JSON schema + JSONL writer + video annotation
 src/runners/     dls.py + gva_callback.py (DL Streamer, main), dev.py (OpenCV + OpenVINO), debug_ui.py
 Dockerfile       DL Streamer image; run.sh builds and runs it
 config.yaml      every threshold
+docs/            design notes; PROJECT-MAP.md (start here), DEEP-DIVE.md (methods), agents/, STATUS.md
 tests/           synthetic-frame, schema and runner tests
 ```
 

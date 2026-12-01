@@ -23,12 +23,9 @@ cd ~/HackathonBest2026
 git fetch && git checkout feat/dls-decider && git pull
 ```
 
-Klipy są w repo (`clips/pos_*`, `clips/neg_*`). Model YOLO też. **CLIP nie jest w repo** (176 MB):
-
-- najprościej: skopiuj folder `models/clip_b32/` z laptopa, na którym działa (pendrive / scp),
-- albo wyeksportuj na hoście: `uv sync --extra export && uv run --extra export python scripts/export_clip.py`.
-
-Sprawdź: `ls models/clip_b32` → `image_encoder.xml image_encoder.bin text_embeds.npy labels.json`.
+Klipy, YOLO i CLIP są w repo. CLIP ma wagi INT8 (88 MB, mieści się w limicie GitHuba; wynik
+jak FP16 ±0,01 i ~2,7× szybciej). Sprawdź:
+`ls -la models/clip_b32` → `image_encoder.bin` ~88 MB, `image_encoder.xml`, `text_embeds.npy`, `labels.json`.
 
 W `config.yaml` ustaw:
 

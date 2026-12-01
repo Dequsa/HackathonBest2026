@@ -1,6 +1,6 @@
 """Export the CLIP image encoder to OpenVINO IR and pre-compute the prompt embeddings.
 
-    uv run --extra export python scripts/export_clip.py [--config config.yaml] [--fp32]
+    uv run --extra export python scripts/export_clip.py [--config config.yaml] [--fp16 | --fp32]
 
 Writes into classifier.model_dir (default models/clip_b32/):
     image_encoder.xml/.bin  CLIP vision tower + projection, input [1, 3, 224, 224] -> [1, D]
@@ -28,7 +28,8 @@ from src.config import load_config  # noqa: E402
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", type=Path, default=Path("config.yaml"))
-    p.add_argument("--fp32", action="store_true", help="keep FP32 weights (default: compress to FP16)")
+    p.add_argument("--fp32", action="store_true", help="keep FP32 weights")
+    p.add_argument("--fp16", action="store_true", help="FP16 weights (~176 MB) instead of INT8 (~88 MB)")
     a = p.parse_args()
     cfg = load_config(a.config).classifier
 
@@ -60,7 +61,13 @@ def main() -> int:
 
     out = Path(cfg.model_dir)
     out.mkdir(parents=True, exist_ok=True)
-    ov.save_model(ov_model, str(out / "image_encoder.xml"), compress_to_fp16=not a.fp32)
+    if not (a.fp32 or a.fp16):
+        # INT8 weights (NNCF, data-free): ~88 MB so the IR fits GitHub's 100 MB file limit
+        # and can be committed; activations stay in float, p_emergency barely moves.
+        import nncf
+
+        ov_model = nncf.compress_weights(ov_model)
+    ov.save_model(ov_model, str(out / "image_encoder.xml"), compress_to_fp16=a.fp16)
     np.save(out / "text_embeds.npy", text)
     (out / "labels.json").write_text(json.dumps({
         "hf_model": cfg.hf_model,

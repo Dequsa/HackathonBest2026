@@ -1,0 +1,61 @@
+{
+  "hf_model": "openai/clip-vit-base-patch32",
+  "prompts": [
+    "a photo of an ambulance",
+    "a photo of a police car",
+    "a photo of a police van",
+    "a photo of a fire truck",
+    "a photo of an emergency vehicle with a light bar on the roof",
+    "a photo of a car",
+    "a photo of a taxi",
+    "a photo of a van",
+    "a photo of a delivery van",
+    "a photo of a bus",
+    "a photo of a truck",
+    "a photo of a tow truck",
+    "a photo of a pickup truck",
+    "a photo of a blue car",
+    "a photo of a dark blue car",
+    "a photo of a black car",
+    "a photo of a white car",
+    "a photo of a silver car",
+    "a photo of a hatchback",
+    "a photo of an SUV",
+    "a photo of a car with its brake lights on"
+  ],
+  "emergency": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+  ],
+  "logit_scale": 100.00000762939453,
+  "input_size": 224,
+  "mean": [
+    0.48145466,
+    0.4578275,
+    0.40821073
+  ],
+  "std": [
+    0.26862954,
+    0.26130258,
+    0.27577711
+  ]
+}

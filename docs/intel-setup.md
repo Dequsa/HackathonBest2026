@@ -36,52 +36,36 @@ sudo apt install docker.io
 sudo usermod -aG docker $USER    # then log out and back in
 ```
 
-## 2. DL Streamer container
-
-```bash
-docker pull intel/dlstreamer:2026.2.0-ubuntu24
-```
-
-Run it from the repo root, passing through the GPU and NPU. These device and group flags are standard Docker passthrough; Intel's install page doesn't list them:
+## 2. DL Streamer image
 
 ```bash
 cd ~/HackathonBest2026
-docker run -it --rm \
+./run.sh --build        # intel/dlstreamer:2026.2.0-ubuntu24 + PyYAML + our models/ (Dockerfile)
+```
+
+**Check the devices inside it** (`run.sh` passes `/dev/dri` and `/dev/accel` and their groups automatically; for a shell do the same by hand):
+
+```bash
+docker run --rm -it --entrypoint bash \
   --device /dev/dri --device /dev/accel \
-  --group-add $(stat -c %g /dev/dri/renderD128) \
-  --group-add $(stat -c %g /dev/accel/accel0) \
-  -v "$PWD":/work -w /work \
-  intel/dlstreamer:2026.2.0-ubuntu24
+  --group-add $(stat -c %g /dev/dri/renderD128) --group-add $(stat -c %g /dev/accel/accel0) \
+  emergency-dls
+# inside:
+python3 -c "import openvino as ov; print(ov.Core().available_devices)"   # want GPU and NPU
+gst-inspect-1.0 vah264enc | head -3                                       # hardware encoder
+gst-inspect-1.0 vapostproc | head -3                                      # GPU colour conversion
 ```
 
-**Inside the container, check:**
+## 3. Run the pipeline
+
+`clips/` is git-ignored, so copy test videos onto the laptop first (e.g. `scp -r clips user@laptop:~/HackathonBest2026/` or a USB stick). Set `detector.device: GPU` in `config.yaml` (mounted into the container, no rebuild needed), then:
 
 ```bash
-gst-inspect-1.0 gvadetect | head -5
-gst-inspect-1.0 gvatrack gvapython gvawatermark gvafpscounter > /dev/null && echo "gva elements OK"
-gst-inspect-1.0 vah264enc | head -3                 # hardware encoder our pipeline uses
-python3 -c "import openvino as ov; print(ov.Core().available_devices)"   # want GPU and NPU here too
-python3 -c "import cv2, numpy, yaml; print('callback deps OK')"
+./run.sh clips/test1.mp4 --print   # the gst-launch-1.0 command it will run
+./run.sh clips/test1.mp4           # -> out/test1_annotated.mp4 + out/test1.jsonl
 ```
 
-If the last line fails, install our callback's dependencies inside the container. They are lost when it exits; build a small image on top if this becomes routine:
-
-```bash
-python3 -m pip install pyyaml opencv-python-headless numpy
-```
-
-## 3. Run our pipeline in the container
-
-The YOLO models come with the repo (`models/`, INT8 + FP16). `clips/` is git-ignored, so copy test videos onto the laptop first (e.g. `scp -r clips user@laptop:~/HackathonBest2026/` or a USB stick).
-
-Set `detector.device: GPU` in `config.yaml`, then inside the container:
-
-```bash
-python3 -m src.runners.dls clips/test1.mp4 --out out/ --print   # inspect the gst-launch command
-python3 -m src.runners.dls clips/test1.mp4 --out out/
-```
-
-Check `out/test1_annotated.mp4` and `out/test1.jsonl` (one line per frame).
+It prints `dls: detector GPU, tracker kalman, encoder vah264enc`, siren on/off events, gvafpscounter FPS and a summary (`frames=… alert_frames=… first_alert_frame=…`). If the encoder says `openh264enc`, the iGPU isn't visible in the container (see Troubleshooting). DL Streamer options are in the `dls:` section of `config.yaml` (e.g. `tracker: gvatrack`, `pre_process_backend: va-surface-sharing`).
 
 ## 4. Dev runner and profiler on the host (no Docker)
 
@@ -104,7 +88,8 @@ uv run python scripts/profile_pipeline.py clips/test1.mp4 --device GPU --interva
 |---|---|
 | Container sees only `CPU` | Both `--device` flags passed? `--group-add` IDs match `stat -c %g` of `/dev/dri/renderD128` and `/dev/accel/accel0`? |
 | `vah264enc` missing in container | `vainfo` inside the container; `ls /dev/dri` inside the container |
-| `gvapython` import errors | Install the callback deps inside the container (step 2) |
+| `gvapython` import errors | Rebuild the image (`./run.sh --build`); `src/` is mounted from the repo, so check you're in the repo root |
+| "Model quantization runtime … does not match" warning | The INT8 YOLO was quantised with OpenVINO 2026.5, the image has 2026.2. Usually harmless; if detections look off, point `detector.model_xml` at the FP16 model (`models/yolo11n_openvino_model/yolo11n.xml`) |
 | `gvadetect` gives no/odd detections with our YOLO IR | Compare against Intel's own model: `MODELS_PATH=/work/models_intel /opt/intel/dlstreamer/samples/download_public_models.sh yolo11s coco128` |
 | Container approach fails entirely | Ask the team before trying a native install: on 26.04 it isn't covered by Intel's 2026.2 guide and could disturb the working drivers |
 

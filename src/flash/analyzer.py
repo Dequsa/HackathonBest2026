@@ -65,6 +65,7 @@ class VehicleResult:
     bright_verdict: FlashVerdict | None = None  # brightness check on the whole box
     blue_seen: bool = False  # some blue in the box within the window (confirms a bright flash)
     source: str = ""  # which check is flashing now: "blue", "bright", "blue+bright" or ""
+    note: str = ""  # why a flash was discarded, e.g. "reflection of #3"
 
 
 @dataclass(frozen=True)
@@ -118,6 +119,38 @@ def _coverage(mask: np.ndarray) -> float:
     return float(mask.mean()) / 255.0
 
 
+def _signal(item: list) -> tuple[np.ndarray, float] | None:
+    """The light series and swing of the check that is flashing for this vehicle."""
+    _, _, _, hist, verdict, bright_verdict, _, blue_flash, bright_flash, _ = item
+    if blue_flash:
+        return np.asarray(hist.scores, np.float32), verdict.swing
+    if bright_flash and bright_verdict is not None:
+        return np.asarray(hist.bright, np.float32), bright_verdict.swing
+    return None
+
+
+def _mark_reflections(pending: list[list], cfg: FlashConfig) -> None:
+    """A reflection of a real light on a nearby car, wet road or window blinks in step with
+    it but weaker. When two flashing vehicles' signals correlate >= reflection_sync_corr and
+    one swings less than reflection_max_ratio x the other, drop the weaker one's flash."""
+    sig = {i: _signal(it) for i, it in enumerate(pending)}
+    flashing = [i for i, s in sig.items() if s is not None]
+    for a in flashing:
+        for b in flashing:
+            if a == b:
+                continue
+            (sa, wa), (sb, wb) = sig[a], sig[b]  # type: ignore[misc]
+            n = min(len(sa), len(sb))
+            if n < cfg.min_samples or wb >= cfg.reflection_max_ratio * wa:
+                continue
+            x, y = sa[-n:], sb[-n:]
+            if x.std() < 1e-6 or y.std() < 1e-6:
+                continue
+            if float(np.corrcoef(x, y)[0, 1]) >= cfg.reflection_sync_corr:
+                pending[b][7] = pending[b][8] = False  # blue_flash, bright_flash
+                pending[b][9] = f"reflection of #{pending[a][0]}"
+
+
 def analyze_frame(
     frame: np.ndarray,
     boxes: Sequence[Box],
@@ -139,6 +172,7 @@ def analyze_frame(
     alert_hold = int(round(cfg.alert_hold_s * fps))
     lightbar_hold = int(round(cfg.lightbar_hold_s * fps))
     results: list[VehicleResult] = []
+    pending: list[list] = []  # per vehicle, decided first so reflections can be compared across vehicles
     for box, tid in zip(boxes, track_ids):
         band = roof_band(box, frame.shape, cfg)
         if band is None:
@@ -193,6 +227,12 @@ def analyze_frame(
 
         blue_flash = verdict.flashing
         bright_flash = bright_verdict is not None and bright_verdict.flashing and blue_seen
+        pending.append([tid, box, band, hist, verdict, bright_verdict, blue_seen, blue_flash, bright_flash, ""])
+
+    if cfg.reflection_sync_corr > 0:
+        _mark_reflections(pending, cfg)
+
+    for tid, box, band, hist, verdict, bright_verdict, blue_seen, blue_flash, bright_flash, note in pending:
         flashing = blue_flash or bright_flash
         source = "+".join(n for n, on in (("blue", blue_flash), ("bright", bright_flash)) if on)
         conf_now = max(verdict.confidence if blue_flash else 0.0,
@@ -207,7 +247,7 @@ def analyze_frame(
             lightbar = roi_to_frame(hist.lightbar_roi, band, cfg.roi_size)  # mapped onto the current box
 
         results.append(VehicleResult(tid, tuple(box), confidence, lightbar, verdict, active,
-                                     bright_verdict, blue_seen, source))
+                                     bright_verdict, blue_seen, source, note))
 
     state.frame_idx += 1
     reported = [r for r in results if r.active]

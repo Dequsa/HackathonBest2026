@@ -295,6 +295,85 @@ def test_pale_blue_reflection_is_not_a_light(cfg: FlashConfig) -> None:
     assert emergency_color_mask(roi, cfg)[14:17, 40:80].all()
 
 
+def test_step_sharpness_square_vs_triangle() -> None:
+    from src.flash.temporal import step_sharpness
+
+    square = np.array([0, 0, 0, 1, 1, 1] * 5, np.float32)
+    triangle = np.array([0, .2, .4, .6, .8, 1, .8, .6, .4, .2] * 3, np.float32)
+    assert step_sharpness(square, 9) >= 0.9
+    assert step_sharpness(triangle, 6) <= 0.4
+
+
+def drifting_frames(hz: float = 2.0, seconds: float = 2.0, max_w: int = 200) -> list[np.ndarray]:
+    """A blue patch on the roof whose width ramps up and down smoothly (triangle wave)."""
+    x0, y0, _, _ = CAR
+    period = FPS / hz
+    frames = []
+    for i in range(int(seconds * FPS)):
+        t = (i % period) / period
+        w = int(max_w * (1 - abs(2 * t - 1)))
+        f = make_frame(False)
+        f[y0 + 5 : y0 + 20, x0 + 20 : x0 + 20 + w] = BLUE
+        frames.append(f)
+    return frames
+
+
+def test_sharpness_check_rejects_drifting_but_keeps_real_flashes(cfg: FlashConfig) -> None:
+    from dataclasses import replace
+
+    sharp_cfg = replace(cfg, min_step_sharpness=0.4)
+    assert run(blink(hz=3, seconds=2), sharp_cfg)[-1].emergency_active
+    frames = drifting_frames()
+    assert any(r.emergency_active for r in run(frames, cfg))  # alerts with the check off
+    assert not any(r.emergency_active for r in run(frames, sharp_cfg))
+
+
+B_BOX = (445, 150, 635, 300)  # beside CAR, not overlapping
+
+
+def pair_frames(b_in_phase: bool = True) -> list[np.ndarray]:
+    """CAR with a large blue patch and B with a small one (about a quarter of the area)."""
+    frames, period = [], FPS / 3
+    for i in range(int(2 * FPS)):
+        on = (i % period) < period / 2
+        f = np.full((H, W, 3), 40, np.uint8)
+        for (x0, y0, x1, y1), (px, pw, ph), lit in (
+            (CAR, (CAR[0] + 40, 160, 16), on),
+            (B_BOX, (B_BOX[0] + 55, 80, 8), on if b_in_phase else not on),
+        ):
+            f[y0:y1, x0:x1] = (70, 70, 70)
+            f[y0 + 5 : y0 + 5 + ph, px : px + pw] = BLUE if lit else DIM
+        frames.append(f)
+    return frames
+
+
+def run_pair(frames: list[np.ndarray], cfg: FlashConfig):
+    state = FlashState()
+    for f in frames:
+        r = analyze_frame(f, [CAR, B_BOX], [1, 2], state, FPS, cfg)
+    return r
+
+
+def test_reflection_check_drops_weaker_synced_vehicle(cfg: FlashConfig) -> None:
+    from dataclasses import replace
+
+    frames = pair_frames()
+    off = run_pair(frames, cfg)
+    assert {v.track_id for v in off.vehicles} == {1, 2}
+    on = run_pair(frames, replace(cfg, reflection_sync_corr=0.8))
+    assert {v.track_id for v in on.vehicles} == {1}
+    b = next(v for v in on.all_tracks if v.track_id == 2)
+    assert b.note == "reflection of #1"
+
+
+def test_reflection_check_keeps_antiphase_vehicle(cfg: FlashConfig) -> None:
+    from dataclasses import replace
+
+    r = run_pair(pair_frames(b_in_phase=False), replace(cfg, reflection_sync_corr=0.8))
+    assert {v.track_id for v in r.vehicles} == {1, 2}
+    assert all(v.note == "" for v in r.all_tracks)
+
+
 def test_count_transitions() -> None:
     assert count_transitions([0, 1, 0, 1, 0], 0.6, 0.4) == 4
     assert count_transitions([0.5] * 10, 0.6, 0.4) == 0

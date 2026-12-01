@@ -219,6 +219,9 @@ class Viewer:
             (f"rate      {vd.hz:.1f} Hz  need {cfg.min_hz}-{cfg.max_hz}", cfg.min_hz <= vd.hz <= cfg.max_hz),
             (f"L/R corr  {vd.lr_corr:+.2f}  " + ("alternating (+)" if vd.lr_corr <= cfg.antiphase_corr
                                                   else "in sync, hazard? (-)" if vd.lr_corr >= cfg.hazard_sync_corr else ""), None),
+            (f"sharpness {vd.sharpness:.2f}  need >= {cfg.min_step_sharpness:g}" if cfg.min_step_sharpness > 0
+             else f"sharpness {vd.sharpness:.2f}  (check off)",
+             vd.sharpness >= cfg.min_step_sharpness if cfg.min_step_sharpness > 0 else None),
             (f"conf      {vd.confidence:.2f}  -> {'FLASHING' if vd.flashing else 'no'}", vd.flashing),
             ((f"BRIGHT check ({'roof band' if cfg.bright_region == 'roof' else 'whole box'}, near-white spots)" if bv is not None else
               f"BRIGHT check skipped: scene {self.scene_brightness():.0f} > {cfg.bright_max_scene_brightness:g}")
@@ -231,6 +234,8 @@ class Viewer:
                 (f"blue seen in box: {'yes' if v.blue_seen else 'no'}  conf {bv.confidence:.2f}"
                  f"  -> {'FLASHING' if bv.flashing and v.blue_seen else 'no'}", bv.flashing and v.blue_seen),
             ]
+        if v.note:
+            rows.append((f"dropped: {v.note}", False))
         rows.append((f"ACTIVE via {v.source}" if v.source else
                      f"ACTIVE (hold {max(0, hold_left)} more frames)" if v.active else "not reported", v.active))
         for text, ok in rows:

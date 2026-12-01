@@ -67,6 +67,12 @@ flash:
   hazard_sync_penalty: 0.3
   min_confidence: 0.5
 
+  # Reflection checks, 0 = off (try with scripts/eval_clips.py --set flash.x=y):
+  min_step_sharpness: 0.0    # a real LED switches on/off within a frame or two (~1); a sky or paint
+                             # reflection drifts in and out as the car moves (low). Try 0.4
+  reflection_sync_corr: 0.0  # two vehicles flashing in sync (correlation >= this, try 0.8), and one
+  reflection_max_ratio: 0.5  # swings less than this x the other: the weaker one is a reflection
+
   # Stability (output only; doesn't delay the first alert)
   alert_hold_s: 1.0        # keep a vehicle flagged this long after its last flashing verdict
   lightbar_hold_s: 0.5     # keep showing the lightbar box this long after the lights were last seen

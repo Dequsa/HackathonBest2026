@@ -66,6 +66,10 @@ class FlashConfig:
     hazard_sync_corr: float = 0.7
     hazard_sync_penalty: float = 0.3
     min_confidence: float = 0.5
+    # Reflection checks (0 = off):
+    min_step_sharpness: float = 0.0  # lights switch abruptly; reflections drift (0-1)
+    reflection_sync_corr: float = 0.0  # two vehicles flashing in sync at least this much...
+    reflection_max_ratio: float = 0.5  # ...and one swings this much less: it's a reflection
     alert_hold_s: float = 1.0
     lightbar_hold_s: float = 0.5
     # Screen areas to ignore, as (x0, y0, x1, y1) fractions of the frame, e.g. a channel

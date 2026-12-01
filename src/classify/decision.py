@@ -48,10 +48,10 @@ def decide_vehicle(
 ) -> VehicleResult | None:
     """Reported vehicle (with combined confidence), or None if it must not raise an alert."""
     t = tier(p, cc)
-    if t is None:
-        return blue if blue.active else None
+    if t is None:  # not classified (too small / not suspect yet)
+        return blue if (cc.unknown_alerts and blue.active) else None
     assert p is not None
-    if t == "low":
+    if t == "low" or (t == "mid" and not cc.mid_alerts):
         return None
     if t == "high":
         src = red if (red is not None and red.active) else blue
@@ -86,7 +86,8 @@ class EmergencyDecider:
         self.last_ocr: dict[int, int] = {}
         self.ocr_tries: dict[int, int] = {}
         self._ocr_turn = 0
-        self.blue_cfg = replace(cfg.flash, use_red=False)
+        # Blue pass stays blue-only even with a siren: red counts only through the CLIP gate.
+        self.blue_cfg = replace(cfg.flash, use_red=False, siren_enables_red=False)
         self.red_cfg = replace(cfg.flash, use_red=True)
         self.blue_state = FlashState()
         self.red_state = FlashState() if self.cc.red_for_emergency else None
@@ -95,13 +96,16 @@ class EmergencyDecider:
         self.frame_idx = 0
         self._last_tracks: list[VehicleResult] = []
 
-    def step(self, frame: np.ndarray, boxes: Sequence[Box], track_ids: Sequence[int]) -> FrameResult:
+    def step(
+        self, frame: np.ndarray, boxes: Sequence[Box], track_ids: Sequence[int], siren: bool = False
+    ) -> FrameResult:
+        """`siren`: heard on the audio track now (fewer cycles needed, confidence bonus)."""
         max_missed = self.cfg.tracker.max_missed_frames
-        blue = analyze_frame(frame, boxes, track_ids, self.blue_state, self.fps, self.blue_cfg)
+        blue = analyze_frame(frame, boxes, track_ids, self.blue_state, self.fps, self.blue_cfg, siren=siren)
         prune(self.blue_state, max_missed)
         red_by_id: dict[int, VehicleResult] = {}
         if self.red_state is not None:
-            red = analyze_frame(frame, boxes, track_ids, self.red_state, self.fps, self.red_cfg)
+            red = analyze_frame(frame, boxes, track_ids, self.red_state, self.fps, self.red_cfg, siren=siren)
             prune(self.red_state, max_missed)
             red_by_id = {v.track_id: v for v in red.all_tracks}
 
@@ -112,6 +116,7 @@ class EmergencyDecider:
             d = decide_vehicle(self.p_emergency(v.track_id), v, red_by_id.get(v.track_id), self.cc)
             if d is not None:
                 reported.append(d)
+        reported = self._drop_lit_neighbours(reported)
 
         live = set(self.blue_state.tracks)
         for cache in (self.p, self.last_cls, self.words, self.last_ocr, self.ocr_tries):
@@ -119,7 +124,21 @@ class EmergencyDecider:
                 del cache[tid]
         self.frame_idx += 1
         self._last_tracks = blue.all_tracks
-        return FrameResult(bool(reported), reported, blue.all_tracks)
+        return FrameResult(bool(reported), reported, blue.all_tracks, siren)
+
+    def _drop_lit_neighbours(self, reported: list[VehicleResult]) -> list[VehicleResult]:
+        """An emergency vehicle's lights spill onto the cars around it. When a vehicle rated
+        'high' is reported, drop reported non-high vehicles within neighbour_gap x its width."""
+        gap = self.cc.neighbour_gap
+        highs = [v for v in reported if tier(self.p_emergency(v.track_id), self.cc) == "high"]
+        if gap <= 0 or not highs:
+            return reported
+
+        def near(a: Box, b: Box) -> bool:
+            m = gap * (b[2] - b[0])
+            return a[0] < b[2] + m and a[2] > b[0] - m and a[1] < b[3] + m and a[3] > b[1] - m
+
+        return [v for v in reported if v in highs or not any(near(v.box, h.box) for h in highs)]
 
     def _classify_suspects(
         self, frame: np.ndarray, tracks: list[VehicleResult], red_by_id: dict[int, VehicleResult]

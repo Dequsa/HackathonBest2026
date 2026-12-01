@@ -21,8 +21,12 @@ from src.output import JsonlWriter, annotate, build_record, validate_record
 from src.tracking import IouTracker
 
 
+WINDOW = "emergency detection (q: quit, space: pause)"
+
+
 def run(video: Path, out_dir: Path, config_path: Path, device: str | None, validate: bool,
-        ignore_regions: tuple[tuple[float, float, float, float], ...] = ()) -> int:
+        ignore_regions: tuple[tuple[float, float, float, float], ...] = (), show: bool = False,
+        show_width: int = 960) -> int:
     cfg = load_config(config_path)
     if ignore_regions:
         cfg = replace(cfg, flash=replace(cfg.flash, ignore_regions=cfg.flash.ignore_regions + ignore_regions))
@@ -46,7 +50,7 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
     print(siren_status)
     siren_frames = 0
 
-    tracker = IouTracker(cfg.tracker)
+    tracker = IouTracker(cfg.tracker, frame_size=(w, h))  # predicted boxes stay inside the frame
     state = FlashState()
     decider = None
     if cfg.classifier.enabled:  # flash x CLIP "is it an emergency vehicle?" (src/classify/decision.py)
@@ -73,12 +77,11 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
             siren = listener.heard_at((idx + 1) / src_fps) if listener else False
             siren_frames += siren
 
-            result = analyze_frame(frame, boxes, ids, state, src_fps, cfg.flash, siren=siren)
-            prune(state, cfg.tracker.max_missed_frames)
+            # One flash analysis per frame: via the CLIP decider, or directly without it.
             if decider is not None:
-                result = decider.step(frame, boxes, ids)
+                result = decider.step(frame, boxes, ids, siren=siren)
             else:
-                result = analyze_frame(frame, boxes, ids, state, src_fps, cfg.flash)
+                result = analyze_frame(frame, boxes, ids, state, src_fps, cfg.flash, siren=siren)
                 prune(state, cfg.tracker.max_missed_frames)
 
             record = build_record(result)
@@ -95,7 +98,19 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
             writer.write(frame)
             fps = meter.tick()  # measured after encode -> whole pipeline
             idx += 1
+            if show:  # live view of the annotated frames; q / Esc stops, space pauses
+                if idx == 1:  # resizable window, scaled to show_width (drag its corner to change)
+                    cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
+                    cv2.resizeWindow(WINDOW, show_width, int(h * show_width / w))
+                cv2.imshow(WINDOW, frame)
+                key = cv2.waitKey(1) & 0xFF
+                if key == ord(" "):
+                    key = cv2.waitKey(0) & 0xFF
+                if key in (ord("q"), 27):
+                    break
 
+    if show:
+        cv2.destroyAllWindows()
     cap.release()
     writer.release()
     if listener:
@@ -116,11 +131,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--ignore-region", action="append", default=[], metavar="X0,Y0,X1,Y1",
                    help="screen area to ignore, as fractions of the frame (repeatable), "
                         "e.g. 0.86,0,1,0.11 for a top-right logo")
+    p.add_argument("--show", action="store_true", help="live window with the annotated frames")
+    p.add_argument("--show-width", type=int, default=960, help="width of the live window in px")
     a = p.parse_args(argv)
     regions = tuple(tuple(float(x) for x in r.split(",")) for r in a.ignore_region)
     if any(len(r) != 4 for r in regions):
         p.error("--ignore-region needs four comma-separated numbers")
-    return run(a.video, a.out, a.config, a.device, not a.no_validate, regions)
+    return run(a.video, a.out, a.config, a.device, not a.no_validate, regions, a.show, a.show_width)
 
 
 if __name__ == "__main__":

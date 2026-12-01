@@ -113,9 +113,19 @@ def test_red_disabled_by_config() -> None:
     assert not any(r.emergency_active for r in res)
 
 
-def test_unknown_vehicle_keeps_old_blue_behaviour() -> None:
+def test_unknown_vehicle_does_not_alert_by_default() -> None:
     res, _ = run(blink(BLUE), p=None)
+    assert not any(r.emergency_active for r in res)
+
+
+def test_unknown_vehicle_old_blue_behaviour_when_enabled() -> None:
+    res, _ = run(blink(BLUE), p=None, unknown_alerts=True)
     assert res[-1].emergency_active
+
+
+def test_uncertain_vehicle_does_not_alert_by_default() -> None:
+    res, _ = run(blink(BLUE), p=0.35)
+    assert not any(r.emergency_active for r in res)
 
 
 def test_steady_lights_are_not_classified_or_alerted() -> None:
@@ -144,13 +154,23 @@ def _vr(active: bool, conf: float) -> VehicleResult:
     ],
 )
 def test_decide_vehicle_table(p: float, blue_conf: float, red_active: bool, expected: bool) -> None:
-    cc = ClassifierConfig(high=0.5, low=0.2, mid_min_flash_conf=0.7)
+    cc = ClassifierConfig(high=0.5, low=0.2, mid_min_flash_conf=0.7, mid_alerts=True)
     blue = _vr(blue_conf > 0, blue_conf)
     red = _vr(red_active, 0.8 if red_active else 0.0)
     out = decide_vehicle(p, blue, red, cc)
     assert (out is not None) == expected
     if out is not None:
         assert out.confidence <= max(blue.confidence, red.confidence) * p + 1e-9
+
+
+def test_lit_neighbour_of_emergency_vehicle_is_dropped() -> None:
+    cfg = replace(Config(), classifier=replace(Config().classifier, enabled=True))
+    d = EmergencyDecider(cfg, FPS, classifier=FakeClassifier(None), reader=None)
+    amb, nxt, far = (100, 100, 200, 180), (210, 110, 300, 180), (500, 100, 600, 180)
+    d.p = {1: 0.9, 2: 0.3, 3: 0.3}
+    vs = [replace(_vr(True, 0.8), track_id=t, box=b) for t, b in ((1, amb), (2, nxt), (3, far))]
+    kept = {v.track_id for v in d._drop_lit_neighbours(vs)}
+    assert kept == {1, 3}  # the car right next to the ambulance loses its alert, the far one not
 
 
 def test_tier_boundaries() -> None:

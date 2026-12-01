@@ -102,6 +102,9 @@ class SirenConfig:
     on_threshold: float = 0.25   # score at or above -> siren heard
     off_threshold: float = 0.12  # stays heard until the score drops below this ...
     hold_s: float = 2.0          # ... and hold_s has passed since the last score above on_threshold
+
+
+@dataclass(frozen=True)
 class ClassifierConfig:
     """Zero-shot CLIP 'is this an emergency-services vehicle?' classifier (scripts/export_clip.py)."""
 
@@ -110,6 +113,9 @@ class ClassifierConfig:
     high: float = 0.5  # p >= high: emergency vehicle -> blue or red flashing alerts
     low: float = 0.2  # p < low: not an emergency vehicle -> no alert
     mid_min_flash_conf: float = 0.7  # low <= p < high: blue only, and flash confidence at least this
+    mid_alerts: bool = False  # alert at all for low <= p < high (on real clips: mostly false alarms)
+    unknown_alerts: bool = False  # alert for unclassified vehicles (too small) on blue flashing
+    neighbour_gap: float = 0.5  # drop non-high alerts this close (x width) to a 'high' one (0 = off)
     interval_frames: int = 10  # re-classify a suspect track every N frames
     ema: float = 0.5  # weight of the newest p in the per-track running average
     suspect_swing_frac: float = 0.5  # classify a track once its light swing >= this * flash.min_swing
@@ -118,7 +124,7 @@ class ClassifierConfig:
     model_dir: str = "models/clip_b32"  # image_encoder.xml + text_embeds.npy + labels.json
     device: str = "CPU"
     crop_pad: float = 0.1  # grow the vehicle box by this fraction per side before cropping
-    min_box_px: int = 40  # shorter box side below this -> too small to classify (None)
+    min_box_px: int = 24  # shorter box side below this -> too small to classify (None)
     emergency_prompts: tuple[str, ...] = (
         "a photo of an ambulance",
         "a photo of a police car",

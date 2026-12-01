@@ -109,15 +109,18 @@ output:
 # Export once: uv run --extra export python scripts/export_clip.py  (re-run after editing prompts)
 # Decision when enabled (TEST: thresholds not tuned on real clips yet):
 #   p >= high        -> alert on blue OR red flashing (red only if red_for_emergency)
-#   low <= p < high  -> alert on blue flashing with confidence >= mid_min_flash_conf
+#   low <= p < high  -> only if mid_alerts: blue flashing with confidence >= mid_min_flash_conf
 #   p < low          -> no alert
-#   not classified   -> blue flashing as before (box too small / not suspected yet)
+#   not classified   -> only if unknown_alerts: blue flashing (box too small / not suspected yet)
 classifier:
   enabled: true
   red_for_emergency: true
   high: 0.5
   low: 0.2
   mid_min_flash_conf: 0.7
+  mid_alerts: false        # real clips: the uncertain band was mostly blue cars, sky reflections, lit neighbours
+  unknown_alerts: false    # tiny far boxes CLIP cannot judge raised most of the remaining false alarms
+  neighbour_gap: 0.5       # lights spill onto nearby cars: drop their alerts next to a 'high' vehicle
   interval_frames: 10      # re-classify a suspect track every N frames
   ema: 0.5                 # weight of the newest p in the per-track running average
   suspect_swing_frac: 0.5  # classify once light swing >= this * flash.min_swing
@@ -126,7 +129,7 @@ classifier:
   model_dir: models/clip_b32
   device: CPU              # CPU | GPU | NPU
   crop_pad: 0.1            # grow the vehicle box by this fraction per side before cropping
-  min_box_px: 40           # shorter box side below this -> too small to classify
+  min_box_px: 24           # shorter box side below this -> too small to classify (no alert)
   # p_emergency = sum of softmax over all prompts for the emergency ones.
   # Only the yes/no split matters; specific prompts just help CLIP. Keep both lists international.
   emergency_prompts:
@@ -144,6 +147,16 @@ classifier:
     - a photo of a truck
     - a photo of a tow truck
     - a photo of a pickup truck
+    # Colour / body prompts: without them CLIP rates plain blue cars as "police car" (up to 0.72
+    # on a blue Nissan) and lets their blue paint / sky reflections through as flashing lights.
+    - a photo of a blue car
+    - a photo of a dark blue car
+    - a photo of a black car
+    - a photo of a white car
+    - a photo of a silver car
+    - a photo of a hatchback
+    - a photo of an SUV
+    - a photo of a car with its brake lights on
 
 # Optional lettering check (src/classify/ocr.py, RapidOCR PP-OCR on OpenVINO): a service word
 # read on a flashing vehicle raises p_emergency to at least `boost` (sticky per track).

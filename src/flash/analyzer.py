@@ -93,7 +93,10 @@ def _box_masks(frame: np.ndarray, box: Box, others: Sequence[Box],
                cfg: FlashConfig) -> tuple[np.ndarray, np.ndarray] | None:
     """Bright (any colour) and blue coverage over the whole vehicle box, shrunk to box_size."""
     h, w = frame.shape[:2]
-    x0, y0, x1, y1 = max(0, box[0]), max(0, box[1]), min(w, box[2]), min(h, box[3])
+    # Lights sit in the upper part of a vehicle; lower down (doors, wheels, bumper) it is
+    # mostly other vehicles' lights reflected in the paint.
+    bottom = box[1] + int(round(cfg.light_max_depth * (box[3] - box[1])))
+    x0, y0, x1, y1 = max(0, box[0]), max(0, box[1]), min(w, box[2]), min(h, bottom)
     if x1 - x0 < 2 or y1 - y0 < 2:
         return None
     crop, region = frame[y0:y1, x0:x1], (x0, y0, x1, y1)
@@ -101,7 +104,9 @@ def _box_masks(frame: np.ndarray, box: Box, others: Sequence[Box],
     for mask in (bright_mask(crop, cfg), emergency_color_mask(crop, cfg)):
         blank_ignored(mask, region, frame.shape, cfg.ignore_regions)
         if cfg.exclusive_ownership:
-            blank_other_vehicles(mask, region, box, others)
+            blank_other_vehicles(mask, region, box, others,
+                                 cfg.roof_band_frac if cfg.ownership_by_depth else 0.0,
+                                 cfg.roof_extend_up_frac if cfg.ownership_by_depth else 0.0)
         out.append(cv2.resize(mask, cfg.box_size, interpolation=cv2.INTER_AREA))
     return out[0], out[1]
 
@@ -148,7 +153,9 @@ def analyze_frame(
         native = emergency_color_mask(frame[y0:y1, x0:x1], cfg, red=red)
         blank_ignored(native, band, frame.shape, cfg.ignore_regions)
         if cfg.exclusive_ownership:
-            blank_other_vehicles(native, band, box, others)
+            blank_other_vehicles(native, band, box, others,
+                                 cfg.roof_band_frac if cfg.ownership_by_depth else 0.0,
+                                 cfg.roof_extend_up_frac if cfg.ownership_by_depth else 0.0)
         coverage = cv2.resize(native, cfg.roi_size, interpolation=cv2.INTER_AREA)  # 0-255 = lit share
         color = np.where(coverage > 0, 255, 0).astype(np.uint8)
         half = coverage.shape[1] // 2

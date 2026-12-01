@@ -10,22 +10,24 @@ detector:
   inference_interval: 1    # run detector every N frames (tracker fills the gaps)
 
 tracker:
-  iou_match: 0.3
+  iou_match: 0.2          # 0.3 lost vehicles that grow fast as they pass close
   max_missed_frames: 45    # forget a track after this many frames without a detection (~1.5 s)
-  coast_frames: 30         # keep reporting a missed confirmed track this long (~1 s: tree / pole)
+  coast_frames: 15         # keep reporting a missed confirmed track this long (~0.5 s; 30 overshot)
   short_coast_frames: 6    # ... and an unconfirmed one this long (one-off boxes don't linger)
   # Constant-velocity Kalman filter: while the detector misses a vehicle its box keeps moving
   # along the predicted path and keeps its ID (flash history + alert survive the occlusion).
   # Old behaviour: kalman: false, coast_frames: 6, max_missed_frames: 15, reassoc_dist: 0
   kalman: true
   min_hits_to_coast: 3     # matched detections before a track counts as confirmed
-  reassoc_dist: 0.5        # re-match a lost vehicle whose centre is within 0.5 x its box size
+  reassoc_dist: 0.35       # re-match a lost vehicle whose centre is within 0.35 x its box size (0.5 jumped to neighbours)
   kalman_pos_std: 0.05     # position noise as a fraction of box size
   kalman_vel_std: 0.00625  # velocity noise per frame as a fraction of box size
+  coast_vel_decay: 0.85     # while hidden the predicted motion fades (x0.85 per frame) instead of overshooting
+  reassoc_size_ratio: 1.5   # re-match only a detection of similar size (within 1.5x): not the car next to it
 
 flash:
   # Roof band: top fraction of the vehicle box, optionally extended above it
-  roof_band_frac: 0.35
+  roof_band_frac: 0.15     # top share of the box searched for lights (0.35 reached into vehicles behind and caught their lights)
   roof_extend_up_frac: 0.15
   roi_size: [96, 32]       # (width, height) the roof band is resized to
 
@@ -57,9 +59,11 @@ flash:
   min_swing: 0.01          # max - min of lit fraction within the window (a thin bar at 360p is ~2% of the roof band)
   min_cycles: 2            # full on/off cycles (TTAL vs FP trade-off)
   min_hz: 1.0
-  max_hz: 6.0
+  max_hz: 14.0             # UK LED bars flash in quick bursts: 10-12 Hz on catford (6.0 rejected them)
   hysteresis_on: 0.6       # fraction of window range counted as "on"
   hysteresis_off: 0.4      # ... and as "off"
+  hysteresis_pct: 90       # on/off levels from the 10th..90th percentile of the window, not min..max:
+                           # one strong flash (0.39) hid the 0.0<->0.2 flicker after it (police van, police_night)
   swing_saturation: 2.0    # swing of N * min_swing gives full swing score
   antiphase_corr: -0.3     # left/right correlation at or below -> alternating lights
   antiphase_bonus: 0.15
@@ -79,6 +83,9 @@ flash:
   # above a vehicle's roof inside another's box go to that one, and pixels inside both
   # boxes go to the nearer vehicle (box reaching lower in the frame).
   exclusive_ownership: true
+  # A vehicle behind often shows in the upper part of the box in front (a box is not a silhouette):
+  # lit pixels in its own roof band, relatively nearer its top, go to it, not to the car in front.
+  ownership_by_depth: true
 
   # Audio fusion: while a siren is heard, the bar for vehicles that flash is lowered.
   # Audio never creates an alert or a box on its own.
@@ -94,6 +101,11 @@ flash:
   bright_sat_max: 80            # near-white only (clipped light centres); coloured lights are the colour checks' job
   bright_min_swing: 0.004       # bright share of the whole box; lights are small vs. a whole car
   blue_confirm_min: 0.001       # min blue share of the box, seen at least once in the window
+  # Where a light may be: lights sit in the upper part of a vehicle. Lower down (doors, wheels,
+  # bumper) it is mostly other vehicles' lights reflected in the paint, and weaker.
+  light_max_depth: 0.5          # whole-box checks look only at the top half of the box (1 = whole box)
+  blue_contrast_min: 25         # saturated blue must stand out from its surroundings (top-hat), 0 = off;
+                                # a lamp is a compact bright spot, spilled light a wide flat glow
   box_size: [64, 48]            # whole-box masks are shrunk to this (area-averaged) for the stats
   bright_spot_frac: 0.15        # a light must be smaller than this share of the box (bright paint is not)
   bright_contrast_min: 40       # ...and this much brighter than its surroundings (white top-hat)
@@ -137,6 +149,30 @@ classifier:
   mid_alerts: false        # real clips: the uncertain band was mostly blue cars, sky reflections, lit neighbours
   unknown_alerts: false    # tiny far boxes CLIP cannot judge raised most of the remaining false alarms
   neighbour_gap: 0.5       # lights spill onto nearby cars: drop their alerts next to a 'high' vehicle
+  # One alert per vehicle where boxes nest (a wheel / roof box on the same car, or a car in
+  # front whose box holds the emergency vehicle behind it). 0 = off.
+  nest_contain: 0.7        # a box counts as nested when this share of it lies inside another box
+  nest_tie: 0.05           # two nested alerts: keep the higher p; within this, the inner box
+  nest_swap_margin: 0.2    # report the outer box instead if it is 'high' and its p is this much higher
+  lightbar_owner_frac: 0.5 # drop an alert whose light bar lies this much inside another alert's box
+  # Reflections: an emergency vehicle's lights reflect off the cars around it, which then
+  # 'flash' in step with it, only weaker. 0 = off.
+  reflection_sync_corr: 0.8  # alert flashing in step (correlation >= this) with a flashing neighbour ...
+  reflection_max_ratio: 0.5  # ... and swinging less than this x as much -> a reflection, dropped
+  min_reads_high: 2          # CLIP reads before a track can be 'high' (single reads spiked to 0.6-0.9 on plain cars)
+  # Next to a dominant emergency vehicle: reflections on touching cars look like lamps
+  # (catford: van 0.81 next to police 0.92). Such an alert loses dominant_penalty of its p
+  # and stays only if still >= high, so a second real one (p ~0.85+) is kept.
+  dominant_gap: 0.5          # 'touching' = boxes within this x the wider box's width (0.25 missed a van 3 px away)
+  dominant_penalty: 0.35     # 0 = off
+  hold_needs_light: true     # a held alert (between flashes) needs a light bar seen in the last lightbar_hold_s
+  # Lights of an emergency vehicle with no box (hidden behind a car) flash on the cars next
+  # to it. If beside a vehicle's roof band, outside every box, there is more blue light than
+  # on the vehicle itself, it only catches light from an unseen source -> no alert.
+  spill_ratio: 2.0           # 0 = off
+  spill_gap: 0.5             # look this far beside the box (x box width)
+  spill_hold_s: 1.0          # the source blinks: stay marked this long
+  spill_exempt_p: 0.8        # CLIP sure (p >= this): skip, its own lights stick out of partial boxes (montreal fire truck)
   interval_frames: 10      # re-classify a suspect track every N frames
   ema: 0.5                 # weight of the newest p in the per-track running average
   suspect_swing_frac: 0.5  # classify once light swing >= this * flash.min_swing
@@ -154,6 +190,10 @@ classifier:
     - a photo of a police van
     - a photo of a fire truck
     - a photo of an emergency vehicle with a light bar on the roof
+    # UK / EU livery and night shots: CLIP rated chequered police cars 0.3-0.5 at night
+    - a photo of a police car with blue and yellow checkered markings
+    - a photo of an ambulance with yellow and green checkered markings
+    - a photo of a police car at night with flashing blue lights
   other_prompts:
     - a photo of a car
     - a photo of a taxi
@@ -173,6 +213,11 @@ classifier:
     - a photo of a hatchback
     - a photo of an SUV
     - a photo of a car with its brake lights on
+    # White / dark vans and minibuses were rated 'police van' (0.58-0.86) next to real police cars
+    - a photo of a white minibus
+    - a photo of a passenger minibus
+    - a photo of a white van at night
+    - a photo of a black van
 
 # Optional lettering check (src/classify/ocr.py, RapidOCR PP-OCR on OpenVINO): a service word
 # read on a flashing vehicle raises p_emergency to at least `boost` (sticky per track).

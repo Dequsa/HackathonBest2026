@@ -29,12 +29,24 @@ import numpy as np
 
 from src.config import ClassifierConfig, Config
 from src.flash import FlashState, FrameResult, VehicleResult, analyze_frame, prune
-from src.flash.color import Box
+from src.flash.color import Box, emergency_color_mask, roof_band
 
 Classifier = Callable[[np.ndarray, list[Box]], list[float | None]]
 Reader = Callable[[np.ndarray, Box], "str | None"]
 
 TIER_COLORS = {"high": (0, 0, 255), "mid": (0, 165, 255), "low": (160, 160, 160)}
+
+
+def _area(b: Box) -> int:
+    return max(0, b[2] - b[0]) * max(0, b[3] - b[1])
+
+
+def _inside(inner: Box, outer: Box) -> float:
+    """Share of `inner`'s area that lies inside `outer`."""
+    w = min(inner[2], outer[2]) - max(inner[0], outer[0])
+    h = min(inner[3], outer[3]) - max(inner[1], outer[1])
+    a = _area(inner)
+    return (w * h) / a if w > 0 and h > 0 and a > 0 else 0.0
 
 
 def tier(p: float | None, cc: ClassifierConfig) -> str | None:
@@ -92,8 +104,10 @@ class EmergencyDecider:
         self.blue_state = FlashState()
         self.red_state = FlashState() if self.cc.red_for_emergency else None
         self.p: dict[int, float] = {}
+        self.reads: dict[int, int] = {}  # CLIP reads per track
         self.last_cls: dict[int, int] = {}
         self.frame_idx = 0
+        self.spill_frame: dict[int, int] = {}  # track -> last frame its light looked like spill
         self._last_tracks: list[VehicleResult] = []
 
     def step(self, frame: np.ndarray, boxes: Sequence[Box], track_ids: Sequence[int],
@@ -115,10 +129,19 @@ class EmergencyDecider:
             d = decide_vehicle(self.p_emergency(v.track_id), v, red_by_id.get(v.track_id), self.cc)
             if d is not None:
                 reported.append(d)
+        if self.cc.hold_needs_light:
+            # alert_hold_s bridges short gaps between flashes, but only while a light is still
+            # seen on the vehicle: a reflection that faded must not stay flagged for a second.
+            reported = [v for v in reported if v.source or v.lightbar_box is not None]
         reported = self._drop_lit_neighbours(reported)
+        reported = self._resolve_nested(reported, blue.all_tracks)
+        reported = self._drop_borrowed_lightbars(reported)
+        reported = self._drop_reflections(reported, blue.all_tracks)
+        reported = self._suppress_next_to_dominant(reported)
+        reported = self._drop_spill_from_unseen_source(frame, reported, boxes)
 
         live = set(self.blue_state.tracks)
-        for cache in (self.p, self.last_cls, self.words, self.last_ocr, self.ocr_tries):
+        for cache in (self.p, self.reads, self.spill_frame, self.last_cls, self.words, self.last_ocr, self.ocr_tries):
             for tid in [t for t in cache if t not in live]:
                 del cache[tid]
         self.frame_idx += 1
@@ -138,6 +161,172 @@ class EmergencyDecider:
             return a[0] < b[2] + m and a[2] > b[0] - m and a[1] < b[3] + m and a[3] > b[1] - m
 
         return [v for v in reported if v in highs or not any(near(v.box, h.box) for h in highs)]
+
+    def _p(self, v: VehicleResult) -> float:
+        p = self.p_emergency(v.track_id)
+        return -1.0 if p is None else p
+
+    def _resolve_nested(self, reported: list[VehicleResult],
+                        tracks: list[VehicleResult]) -> list[VehicleResult]:
+        """Boxes nested in another box: a partial duplicate of the same vehicle (a wheel, the
+        roof) or a vehicle seen behind the outer one. Report one box per vehicle:
+        - the outer box instead, when it is not reported but CLIP is clearly surer of it
+          (the light bar went to the smaller roof box);
+        - of two reported nested boxes, the one with the higher p, the inner one on a tie
+          (a car in front whose box holds the emergency vehicle behind it)."""
+        frac = self.cc.nest_contain
+        if frac <= 0 or not reported:
+            return reported
+        rep_ids = {v.track_id for v in reported}
+        out: list[VehicleResult] = []
+        for v in reported:
+            outer = [u for u in tracks if u.track_id not in rep_ids and _area(u.box) > _area(v.box)
+                     and _inside(v.box, u.box) >= frac and tier(self.p_emergency(u.track_id), self.cc) == "high"
+                     and self._p(u) >= self._p(v) + self.cc.nest_swap_margin]
+            if outer:
+                u = max(outer, key=self._p)
+                rep_ids.add(u.track_id)
+                v = replace(v, track_id=u.track_id, box=u.box)
+            out.append(v)
+        out = list({v.track_id: v for v in out}.values())
+        drop: set[int] = set()
+        for a in out:
+            for b in out:
+                if a is b or _area(a.box) > _area(b.box) or _inside(a.box, b.box) < frac or (
+                        _area(a.box) == _area(b.box) and a.track_id > b.track_id):
+                    continue
+                # a (smaller) nested in b
+                pa, pb = self._p(a), self._p(b)
+                drop.add(b.track_id if pa >= pb - self.cc.nest_tie else a.track_id)
+        return [v for v in out if v.track_id not in drop]
+
+    def _drop_borrowed_lightbars(self, reported: list[VehicleResult]) -> list[VehicleResult]:
+        """A light bar lying mostly inside another alerted vehicle's box is that vehicle's.
+        If two alerts each hold the other's light bar, keep the higher p."""
+        frac = self.cc.lightbar_owner_frac
+        if frac <= 0 or len(reported) < 2:
+            return reported
+
+        def borrows(a: VehicleResult, b: VehicleResult) -> bool:
+            return a.lightbar_box is not None and _inside(a.lightbar_box, b.box) >= frac
+
+        drop = set()
+        for a in reported:
+            for b in reported:
+                if a is b or not borrows(a, b):
+                    continue
+                if borrows(b, a) and self._p(a) >= self._p(b):
+                    continue
+                drop.add(a.track_id)
+        return [v for v in reported if v.track_id not in drop]
+
+    def _drop_spill_from_unseen_source(self, frame: np.ndarray, reported: list[VehicleResult],
+                                       boxes: Sequence[Box]) -> list[VehicleResult]:
+        """The emergency vehicle may have no box at all (hidden behind a car, only its lights
+        show). Its light then flashes on the cars next to it, and nothing else can tell. Check
+        the strip around each alert's roof band: if, outside every vehicle box, it holds more
+        than spill_ratio x the blue lit on the vehicle itself, the vehicle only catches light
+        from a source the detector can't see. Remembered for spill_hold_s (the source blinks)."""
+        k = self.cc.spill_ratio
+        if k <= 0 or not reported:
+            return reported
+        h_img, w_img = frame.shape[:2]
+        hold = int(round(self.cc.spill_hold_s * self.fps))
+        keep = []
+        for v in reported:
+            band = roof_band(v.box, frame.shape, self.cfg.flash)
+            # CLIP sure it is one: its own lights may stick out of a partial box (fire trucks)
+            if band is None or self._p(v) >= self.cc.spill_exempt_p:
+                keep.append(v)
+                continue
+            bw = v.box[2] - v.box[0]
+            m = int(round(self.cc.spill_gap * bw))
+            x0, y0 = max(0, band[0] - m), band[1]
+            x1 = min(w_img, band[2] + m)
+            y1 = min(h_img, v.box[1] + int(round(0.5 * (v.box[3] - v.box[1]))))
+            if x1 - x0 < 2 or y1 - y0 < 2:
+                keep.append(v)
+                continue
+            lit = emergency_color_mask(frame[y0:y1, x0:x1], self.blue_cfg) > 0
+            own = np.zeros_like(lit)
+            bx0, by0, bx1, by1 = (max(x0, v.box[0]) - x0, 0, min(x1, v.box[2]) - x0, y1 - y0)
+            own[by0:by1, bx0:bx1] = True
+            outside = lit & ~own
+            for b in boxes:  # light inside another vehicle's box has an owner
+                ox0, oy0 = max(0, b[0] - x0), max(0, b[1] - y0)
+                ox1, oy1 = min(x1 - x0, b[2] - x0), min(y1 - y0, b[3] - y0)
+                if ox0 < ox1 and oy0 < oy1:
+                    outside[oy0:oy1, ox0:ox1] = False
+            if outside.sum() > k * max(1, int((lit & own).sum())):
+                self.spill_frame[v.track_id] = self.frame_idx
+            last = self.spill_frame.get(v.track_id)
+            if last is not None and self.frame_idx - last <= hold:
+                continue
+            keep.append(v)
+        return keep
+
+    def _suppress_next_to_dominant(self, reported: list[VehicleResult]) -> list[VehicleResult]:
+        """A vehicle right next to an emergency vehicle catches its lights on its paint, and
+        those reflections look like lamps (clipped white, flashing). Soft rule: an alert
+        touching (within dominant_gap x width) one with a higher p loses dominant_penalty
+        of its p and must still be 'high' to stay. A second real emergency vehicle, which
+        CLIP rates high too, keeps its alert; a van or car next to the police car doesn't."""
+        gap, pen = self.cc.dominant_gap, self.cc.dominant_penalty
+        if pen <= 0 or len(reported) < 2:
+            return reported
+
+        def touching(a: Box, b: Box) -> bool:
+            m = gap * max(b[2] - b[0], a[2] - a[0])
+            return a[0] < b[2] + m and a[2] > b[0] - m and a[1] < b[3] + m and a[3] > b[1] - m
+
+        keep = []
+        for a in reported:
+            pa = self._p(a)
+            dominated = any(b is not a and self._p(b) > pa and touching(a.box, b.box) for b in reported)
+            if dominated and pa - pen < self.cc.high:
+                continue
+            keep.append(a)
+        return keep
+
+    def _series(self, v: VehicleResult) -> np.ndarray | None:
+        """The light series behind v's flashing verdict (roof-band colour or whole-box bright)."""
+        h = self.blue_state.tracks.get(v.track_id)
+        if h is None:
+            return None
+        s = h.scores if ("blue" in v.source or not v.source) else h.bright
+        return np.asarray(s, np.float32) if len(s) else None
+
+    def _drop_reflections(self, reported: list[VehicleResult],
+                          tracks: list[VehicleResult]) -> list[VehicleResult]:
+        """An emergency vehicle's lights reflect off the cars around it, so their 'lights'
+        flash in step with it, only weaker. Drop an alert whose series correlates with a
+        flashing neighbour's at >= reflection_sync_corr while swinging less than
+        reflection_max_ratio x as much (unless CLIP is clearly surer of it)."""
+        corr_min, ratio = self.cc.reflection_sync_corr, self.cc.reflection_max_ratio
+        if corr_min <= 0 or not reported:
+            return reported
+        flashing = [u for u in tracks if u.active]
+        drop: set[int] = set()
+        for a in reported:
+            sa = self._series(a)
+            if sa is None or len(sa) < 3 or sa.std() < 1e-6:
+                continue
+            for b in flashing:
+                if b.track_id == a.track_id:
+                    continue
+                sb = self._series(b)
+                if sb is None:
+                    continue
+                n = min(len(sa), len(sb))
+                if n < 3 or sb[-n:].std() < 1e-6:
+                    continue
+                xa, xb = sa[-n:], sb[-n:]
+                swing_a, swing_b = float(np.ptp(xa)), float(np.ptp(xb))
+                if (swing_a < ratio * swing_b and float(np.corrcoef(xa, xb)[0, 1]) >= corr_min
+                        and self._p(a) < self._p(b) + self.cc.nest_swap_margin):
+                    drop.add(a.track_id)
+                    break
+        return [v for v in reported if v.track_id not in drop]
 
     def _classify_suspects(
         self, frame: np.ndarray, tracks: list[VehicleResult], red_by_id: dict[int, VehicleResult]
@@ -160,6 +349,7 @@ class EmergencyDecider:
                     continue
                 old = self.p.get(v.track_id)
                 self.p[v.track_id] = p if old is None else self.cc.ema * p + (1 - self.cc.ema) * old
+                self.reads[v.track_id] = self.reads.get(v.track_id, 0) + 1
         if self.reader is not None:
             flashing = [
                 v for v in tracks
@@ -191,6 +381,8 @@ class EmergencyDecider:
     def p_emergency(self, track_id: int) -> float | None:
         """CLIP score, raised to ocr.boost once a service word was read on the vehicle."""
         p = self.p.get(track_id)
+        if p is not None and self.cc.min_reads_high > 1 and self.reads.get(track_id, 0) < self.cc.min_reads_high:
+            p = min(p, self.cc.high - 1e-3)  # one read is not enough for 'high' (one-off spikes)
         if track_id in self.words:
             return max(p if p is not None else 0.0, self.cfg.ocr.boost)
         return p

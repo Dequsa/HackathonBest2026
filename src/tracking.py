@@ -68,6 +68,11 @@ class BoxKalman:
         self.x = self.x + k @ (_to_z(box) - _H @ self.x)
         self.P = (np.eye(8) - k @ _H) @ self.P
 
+    def damp_velocity(self, factor: float) -> None:
+        """While unobserved, let the predicted motion fade: a handheld or turning camera makes
+        the last velocity a poor guess, and a full-speed coast overshoots the vehicle."""
+        self.x[4:6] *= factor
+
     def freeze_size(self) -> None:
         """Stop growing/shrinking while unobserved: partial occlusion fakes a size trend."""
         self.x[6:8] = 0.0
@@ -144,6 +149,8 @@ class IouTracker:
         """One frame passed: move every Kalman track to its predicted box."""
         for t in self._tracks.values():
             if t.kf is not None:
+                if t.missed > 0:
+                    t.kf.damp_velocity(self.cfg.coast_vel_decay)
                 t.kf.predict()
                 t.box = self._clip(t.kf.box())
 
@@ -173,7 +180,11 @@ class IouTracker:
                 dz = _to_z(d)
                 dist = float(np.hypot(*(dz[:2] - tz[:2]))) / size
                 big = max(dz[2], dz[3])
-                if dist <= gate and 0.25 * size <= big <= 2.0 * size:
+                tbig = max(float(tz[2]), float(tz[3]), 1.0)
+                ratio = self.cfg.reassoc_size_ratio
+                # Similar size to the vehicle as last seen: otherwise a nearby car of another
+                # size takes over the track (and its flash history) while this one is hidden.
+                if dist <= gate and tbig / ratio <= big <= tbig * ratio and big <= 2.0 * size:
                     cands.append((dist, tid, di))
         for _, tid, di in sorted(cands):
             if tid in used_t or di in used_d:

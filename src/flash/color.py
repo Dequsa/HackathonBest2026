@@ -72,6 +72,10 @@ def emergency_color_mask(roi_bgr: np.ndarray, cfg: FlashConfig, red: bool | None
     if use_red:
         hue_ok |= _hue_range(h, cfg.red_hue_low) | _hue_range(h, cfg.red_hue_high)
     lit = hue_ok & (s >= cfg.sat_min) & (v >= cfg.val_min)
+    if cfg.blue_contrast_min > 0 and lit.any():
+        # A lamp is a compact spot much brighter than what's around it; light from a nearby
+        # emergency vehicle spilled over a white body panel is a wide, flat glow.
+        lit &= _spot_contrast(v, cfg.bright_spot_frac) >= cfg.blue_contrast_min
 
     b = roi_bgr[..., 0].astype(np.int16)
     rg_max = np.maximum(roi_bgr[..., 1], roi_bgr[..., 2]).astype(np.int16)
@@ -112,16 +116,23 @@ def change_mask(roi_bgr: np.ndarray, past_roi_bgr: np.ndarray, cfg: FlashConfig)
     return (cv2.absdiff(v_now, v_past) >= cfg.diff_threshold).astype(np.uint8) * 255
 
 
-def blank_other_vehicles(mask: np.ndarray, band: Box, own_box: Box, other_boxes: Sequence[Box]) -> None:
+def blank_other_vehicles(mask: np.ndarray, band: Box, own_box: Box, other_boxes: Sequence[Box],
+                         roof_frac: float = 0.0, extend_up_frac: float = 0.0) -> None:
     """Zero lit pixels in this vehicle's roof band that belong to another vehicle (in place).
 
     A pixel inside another vehicle's box belongs to that vehicle when it is
     - above this vehicle's own box (in the band's extension above the roof), or
     - inside this box too, and the other vehicle is nearer the camera (its box
-      reaches lower in the frame), so it hides whatever is behind it.
+      reaches lower in the frame), so it hides whatever is behind it, or
+    - (roof_frac > 0) inside both boxes, within the other vehicle's own roof band
+      (top roof_frac of its box), and relatively closer to the other box's top than
+      to this one's. A box is a rectangle, not a silhouette: a vehicle behind this one
+      often shows in the upper part of this box, and its light bar is its own. Its roof
+      band reaches extend_up_frac of its height above its box: light bars stick out of it.
     """
     bx0, by0, bx1, by1 = band
     own_top, own_bottom = own_box[1], own_box[3]
+    own_h = max(1, own_bottom - own_top)
     for ox0, oy0, ox1, oy1 in other_boxes:
         ix0, ix1 = max(bx0, ox0), min(bx1, ox1)
         if ix0 >= ix1:
@@ -130,6 +141,17 @@ def blank_other_vehicles(mask: np.ndarray, band: Box, own_box: Box, other_boxes:
         top, bottom = max(by0, oy0), min(by1, oy1 if other_is_nearer else own_top)
         if top < bottom:
             mask[top - by0 : bottom - by0, ix0 - bx0 : ix1 - bx0] = 0
+        if roof_frac <= 0 or other_is_nearer:
+            continue
+        oh = max(1, oy1 - oy0)
+        r0 = max(by0, int(round(oy0 - extend_up_frac * oh)), own_top)
+        r1 = min(by1, int(round(oy0 + roof_frac * oh)))
+        if r0 >= r1:
+            continue
+        ys = np.arange(r0, r1)
+        theirs = ys[(ys - oy0) / oh < (ys - own_top) / own_h]
+        if theirs.size:
+            mask[theirs - by0, ix0 - bx0 : ix1 - bx0] = 0
 
 
 def blank_ignored(mask: np.ndarray, band: Box, frame_shape: tuple[int, ...],

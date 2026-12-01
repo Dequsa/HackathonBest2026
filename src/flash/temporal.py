@@ -20,10 +20,17 @@ class FlashVerdict:
     lr_corr: float
 
 
-def count_transitions(series: Sequence[float], on_frac: float, off_frac: float) -> int:
-    """On/off edges, with hysteresis between off_frac and on_frac of the window range."""
+def count_transitions(series: Sequence[float], on_frac: float, off_frac: float,
+                      pct: float = 0.0) -> int:
+    """On/off edges, with hysteresis between off_frac and on_frac of the window range.
+
+    pct > 0: the range runs from the (100 - pct)th to the pct-th percentile instead of
+    min..max, so one very strong flash doesn't lift the 'on' level above all the others."""
     arr = np.asarray(series, dtype=np.float32)
-    lo, hi = float(arr.min()), float(arr.max())
+    if pct > 0:
+        lo, hi = float(np.percentile(arr, 100 - pct)), float(np.percentile(arr, pct))
+    else:
+        lo, hi = float(arr.min()), float(arr.max())
     span = hi - lo
     if span <= 0:
         return 0
@@ -72,7 +79,7 @@ def decide(
     candidates = [np.asarray(s, dtype=np.float32) for s in (scores, left, right) if len(s) == n]
     arr = max(candidates, key=lambda a: float(a.max() - a.min()))
     swing = float(arr.max() - arr.min())
-    cycles = count_transitions(arr, cfg.hysteresis_on, cfg.hysteresis_off) / 2.0
+    cycles = count_transitions(arr, cfg.hysteresis_on, cfg.hysteresis_off, cfg.hysteresis_pct) / 2.0
     duration = n / fps
     hz = cycles / duration if duration > 0 else 0.0
     corr = lr_correlation(left, right)

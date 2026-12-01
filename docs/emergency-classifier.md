@@ -1,0 +1,70 @@
+# Emergency-vehicle classifier (zero-shot CLIP)
+
+Goal: per tracked vehicle, `p_emergency` in [0, 1] = "is this an emergency-services vehicle?"
+(ambulance / police / fire, any country). It does **not** say whether lights are on; the flash
+logic does that. Planned decision once wired in:
+
+```
+p_emergency high  -> alert on blue OR red flashing (enables US red lights)
+p_emergency mid   -> alert on blue flashing only, stricter threshold
+p_emergency low   -> no alert (hazards, blue signs, reflections on ordinary cars)
+confidence = flash score x p_emergency
+```
+
+## How it works
+
+- `scripts/export_clip.py` exports the CLIP ViT-B/32 image encoder to OpenVINO IR and encodes the
+  prompts from `config.yaml` (`classifier:`) once into `text_embeds.npy`.
+- `src/classify/clip.py` → `EmergencyClassifier(frame, boxes)`: square crop around each vehicle box
+  (+10 %), CLIP preprocessing, image encoder, cosine similarity to all prompts, softmax, sum over the
+  emergency prompts. Boxes shorter than `min_box_px` return `None` (too small to judge).
+- Specific prompts (ambulance, police car, fire truck vs car, van, bus, tow truck…) work better than
+  one generic "emergency vehicle"; only the yes/no split is used.
+- Runtime needs only `openvino` + `numpy`. `torch`/`transformers` are export-only (`--extra export`).
+
+```bash
+uv run --extra export python scripts/export_clip.py   # once, and after editing prompts
+uv run pytest tests/test_classify.py
+```
+
+## Status
+
+Not wired into the pipeline yet (`src/flash/analyzer.py`, runners untouched).
+
+| Check | Result |
+|---|---|
+| Unit tests (crop, preprocess, probability) | pass |
+| OpenVINO vs PyTorch/HF reference, `p_emergency` | within ~0.01 on test crops (FP16, cv2 vs PIL resize) |
+| Non-emergency sanity (bus.jpg): bus / person / street | 0.009 / 0.004 / 0.07 |
+| Time per crop, i5-13420H CPU / UHD iGPU (FP16) | ~42 ms / ~35 ms inference, ~2 ms preprocess |
+| Positive cases (real emergency vehicles, PL + US) | **not tested yet: waiting for clips** |
+| Presentation laptop (Core Ultra 7 165U) CPU/GPU/NPU timing | not measured yet |
+
+## Checklist
+
+Data
+- [ ] Vehicle crops from team clips, labelled `emergency` / `non_emergency` / `unsure`
+- [ ] PL and US (+ other countries), day / night, near / far, lights on and off
+- [ ] Hard negatives: blue/red cars, hazards, tow trucks, delivery vans with logos
+- [ ] Split by video (no crops of one clip in both calibration and test)
+
+CLIP quality
+- [ ] Precision / recall overall, per country, day vs night
+- [ ] Minimum box size where the score is reliable (sets `min_box_px`)
+- [ ] Hard negatives with high `p_emergency` < 5 % (proposal)
+- [ ] Real emergency vehicles with low `p_emergency` < 10 % (proposal; these would block alerts)
+- [ ] Compare 2-3 prompt sets; pick high / low thresholds on calibration clips, confirm on test clips
+
+Speed
+- [ ] Timing on the presentation laptop: CPU / GPU / NPU
+- [ ] INT8 (NNCF) if FP16 is too slow
+- [ ] Run only on vehicles with flash activity, every N frames, cache per track ID
+
+Integration (with the flash-logic owner)
+- [ ] `classifier` thresholds + interval in `config.yaml`
+- [ ] Decision rule above in the flash/decision code, red allowed only for high `p_emergency`
+- [ ] TTAL not worse than without the classifier; pipeline FPS drop < 10 % (proposal)
+- [ ] DL Streamer runner equivalent (`gvaclassify` / NPU)
+
+Next (only if CLIP misses readable cases): OCR of "POLICE / POLICJA / AMBULANCE / FIRE …" as extra
+positive evidence.

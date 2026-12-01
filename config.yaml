@@ -72,3 +72,29 @@ flash:
 output:
   fps_overlay: true
   draw_all_tracks: false
+
+# Is the vehicle an emergency-services vehicle? (zero-shot CLIP; not wired into the decision yet)
+# Export once: uv run --extra export python scripts/export_clip.py  (re-run after editing prompts)
+classifier:
+  hf_model: openai/clip-vit-base-patch32
+  model_dir: models/clip_b32
+  device: CPU              # CPU | GPU | NPU
+  crop_pad: 0.1            # grow the vehicle box by this fraction per side before cropping
+  min_box_px: 40           # shorter box side below this -> too small to classify
+  # p_emergency = sum of softmax over all prompts for the emergency ones.
+  # Only the yes/no split matters; specific prompts just help CLIP. Keep both lists international.
+  emergency_prompts:
+    - a photo of an ambulance
+    - a photo of a police car
+    - a photo of a police van
+    - a photo of a fire truck
+    - a photo of an emergency vehicle with a light bar on the roof
+  other_prompts:
+    - a photo of a car
+    - a photo of a taxi
+    - a photo of a van
+    - a photo of a delivery van
+    - a photo of a bus
+    - a photo of a truck
+    - a photo of a tow truck
+    - a photo of a pickup truck

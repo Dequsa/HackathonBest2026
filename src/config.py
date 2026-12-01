@@ -73,11 +73,33 @@ class OutputConfig:
 
 
 @dataclass(frozen=True)
+class ClassifierConfig:
+    """Zero-shot CLIP 'is this an emergency-services vehicle?' classifier (scripts/export_clip.py)."""
+
+    hf_model: str = "openai/clip-vit-base-patch32"  # only used by the export script
+    model_dir: str = "models/clip_b32"  # image_encoder.xml + text_embeds.npy + labels.json
+    device: str = "CPU"
+    crop_pad: float = 0.1  # grow the vehicle box by this fraction per side before cropping
+    min_box_px: int = 40  # shorter box side below this -> too small to classify (None)
+    emergency_prompts: tuple[str, ...] = (
+        "a photo of an ambulance",
+        "a photo of a police car",
+        "a photo of a fire truck",
+    )
+    other_prompts: tuple[str, ...] = (
+        "a photo of a car",
+        "a photo of a bus",
+        "a photo of a truck",
+    )
+
+
+@dataclass(frozen=True)
 class Config:
     detector: DetectorConfig = field(default_factory=DetectorConfig)
     tracker: TrackerConfig = field(default_factory=TrackerConfig)
     flash: FlashConfig = field(default_factory=FlashConfig)
     output: OutputConfig = field(default_factory=OutputConfig)
+    classifier: ClassifierConfig = field(default_factory=ClassifierConfig)
 
 
 def _build(cls: type, raw: dict[str, Any] | None) -> Any:
@@ -100,4 +122,5 @@ def load_config(path: str | Path = "config.yaml") -> Config:
         tracker=_build(TrackerConfig, raw.get("tracker")),
         flash=_build(FlashConfig, raw.get("flash")),
         output=_build(OutputConfig, raw.get("output")),
+        classifier=_build(ClassifierConfig, raw.get("classifier")),
     )

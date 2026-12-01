@@ -12,8 +12,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Only needed once to export/quantise the YOLO model to OpenVINO IR.
-export = ["ultralytics", "nncf"]
+# Only needed once to export models to OpenVINO IR (YOLO: ultralytics+nncf, CLIP: transformers).
+export = ["ultralytics", "nncf", "transformers"]
 
 [dependency-groups]
 dev = ["pytest"]

@@ -61,6 +61,36 @@ class FlashConfig:
 
 
 @dataclass(frozen=True)
+class LightbarConfig:
+    """Optional second model: lightbar detector on vehicle crops (meant for the NPU)."""
+
+    enabled: bool = False
+    model_xml: str = "models/lightbar_int8_openvino_model/lightbar.xml"
+    device: str = "NPU"
+    input_size: int = 224          # static square input; NPU needs fixed shapes
+    conf_threshold: float = 0.3
+    nms_iou: float = 0.5
+    cache_dir: str = "models/ov_cache"  # compiled-blob cache, makes NPU start-up fast after the first run
+    jobs: int = 2                  # parallel async requests; a crop is skipped if all are busy
+
+    # Crop = vehicle box, extended upwards (lightbar may stick out above a tight box)
+    crop_extend_up_frac: float = 0.2
+    crop_margin_frac: float = 0.05
+
+    # Scheduling: only suspicious tracks, at most once per N frames each
+    candidate_min_swing: float = 0.02  # roof-band light swing that makes a track a candidate
+    every_n_frames: int = 5
+    hint_ttl_s: float = 1.0        # forget a model answer after this long
+
+    # Evidence fusion with the temporal flash decision
+    fast_min_score: float = 0.6    # lightbar this sure -> fewer flash cycles needed
+    fast_min_cycles: int = 1
+    fusion_weight: float = 0.3     # confidence = (1-w)*flash + w*lightbar score
+    no_lightbar_penalty: float = 0.3  # subtracted when the model repeatedly sees no lightbar
+    min_checks_for_penalty: int = 2
+
+
+@dataclass(frozen=True)
 class OutputConfig:
     fps_overlay: bool = True
     draw_all_tracks: bool = False
@@ -71,6 +101,7 @@ class Config:
     detector: DetectorConfig = field(default_factory=DetectorConfig)
     tracker: TrackerConfig = field(default_factory=TrackerConfig)
     flash: FlashConfig = field(default_factory=FlashConfig)
+    lightbar: LightbarConfig = field(default_factory=LightbarConfig)
     output: OutputConfig = field(default_factory=OutputConfig)
 
 
@@ -90,5 +121,6 @@ def load_config(path: str | Path = "config.yaml") -> Config:
         detector=_build(DetectorConfig, raw.get("detector")),
         tracker=_build(TrackerConfig, raw.get("tracker")),
         flash=_build(FlashConfig, raw.get("flash")),
+        lightbar=_build(LightbarConfig, raw.get("lightbar")),
         output=_build(OutputConfig, raw.get("output")),
     )

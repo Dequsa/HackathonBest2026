@@ -56,6 +56,31 @@ flash:
   alert_hold_s: 1.0        # keep a vehicle flagged this long after its last flashing verdict
   lightbar_hold_s: 0.5     # keep showing the lightbar box this long after the lights were last seen
 
+lightbar:
+  # Second model: lightbar detector on vehicle crops, runs async on the NPU.
+  # Off until a trained model exists (scripts/train_lightbar.py).
+  enabled: false
+  model_xml: models/lightbar_int8_openvino_model/lightbar.xml
+  device: NPU
+  input_size: 224
+  conf_threshold: 0.3
+  nms_iou: 0.5
+  cache_dir: models/ov_cache
+  jobs: 2
+
+  crop_extend_up_frac: 0.2
+  crop_margin_frac: 0.05
+
+  candidate_min_swing: 0.02   # only tracks whose roof band already flickers a bit
+  every_n_frames: 5           # per track
+  hint_ttl_s: 1.0
+
+  fast_min_score: 0.6         # confident lightbar -> alert after fast_min_cycles
+  fast_min_cycles: 1
+  fusion_weight: 0.3
+  no_lightbar_penalty: 0.3
+  min_checks_for_penalty: 2
+
 output:
   fps_overlay: true
   draw_all_tracks: false

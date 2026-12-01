@@ -58,7 +58,10 @@ def decide(
     right: Sequence[float],
     fps: float,
     cfg: FlashConfig,
+    min_cycles: int | None = None,
 ) -> FlashVerdict:
+    """`min_cycles` overrides cfg.min_cycles (e.g. fewer when a lightbar model is confident)."""
+    need_cycles = cfg.min_cycles if min_cycles is None else min_cycles
     n = len(scores)
     if n < cfg.min_samples:
         return FlashVerdict(False, 0.0, 0.0, 0.0, 0.0, 0.0)
@@ -73,12 +76,12 @@ def decide(
     hz = cycles / duration if duration > 0 else 0.0
     corr = lr_correlation(left, right)
 
-    if swing < cfg.min_swing or cycles < cfg.min_cycles or not (cfg.min_hz <= hz <= cfg.max_hz):
+    if swing < cfg.min_swing or cycles < need_cycles or not (cfg.min_hz <= hz <= cfg.max_hz):
         return FlashVerdict(False, 0.0, swing, cycles, hz, corr)
 
     # Base confidence: half from swing strength, half from cycle count (each saturates at 1).
     swing_part = min(1.0, swing / (cfg.swing_saturation * cfg.min_swing))
-    cycle_part = min(1.0, cycles / (cfg.min_cycles + 1))
+    cycle_part = min(1.0, cycles / (need_cycles + 1))
     conf = 0.5 * swing_part + 0.5 * cycle_part
     if corr <= cfg.antiphase_corr:
         conf += cfg.antiphase_bonus

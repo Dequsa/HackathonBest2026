@@ -7,15 +7,16 @@ runners call. All per-track history lives in `FlashState`, which the caller owns
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass, field
-from typing import Sequence
+from dataclasses import dataclass, field, replace
+from typing import Mapping, Sequence
 
 import cv2
 import numpy as np
 
-from src.config import FlashConfig
+from src.config import FlashConfig, LightbarConfig
 from src.flash.blobs import blobs_bbox, roi_to_frame
 from src.flash.color import Box, change_mask, emergency_color_mask, extract_roi, roof_band
+from src.flash.lightbar import LightbarHint, crop_box, fresh, from_rel, fuse_confidence, required_cycles
 from src.flash.temporal import FlashVerdict, decide
 
 
@@ -47,6 +48,7 @@ class VehicleResult:
     lightbar_box: Box | None
     verdict: FlashVerdict
     active: bool = False  # flashing now, or within alert_hold_s of the last flash
+    light_swing: float = 0.0  # max - min roof-band light score so far (cheap "suspicious" signal)
 
 
 @dataclass(frozen=True)
@@ -70,6 +72,10 @@ def _lit_fraction(mask: np.ndarray) -> float:
     return float(np.count_nonzero(mask)) / mask.size
 
 
+def _swing(*series: deque[float]) -> float:
+    return max((max(s) - min(s) for s in series if s), default=0.0)
+
+
 def analyze_frame(
     frame: np.ndarray,
     boxes: Sequence[Box],
@@ -77,7 +83,10 @@ def analyze_frame(
     state: FlashState,
     fps: float,
     cfg: FlashConfig,
+    hints: Mapping[int, LightbarHint] | None = None,
+    lb_cfg: LightbarConfig | None = None,
 ) -> FrameResult:
+    """`hints` (optional) are lightbar-model answers per track id; needs `lb_cfg` too."""
     idx = state.frame_idx
     alert_hold = int(round(cfg.alert_hold_s * fps))
     lightbar_hold = int(round(cfg.lightbar_hold_s * fps))
@@ -107,17 +116,26 @@ def analyze_frame(
                 hist.lightbar_roi, hist.lightbar_frame = lb, idx
         hist.rois.append(roi)
 
-        verdict = decide(hist.scores, hist.left, hist.right, fps, cfg)
+        hint = fresh(hints.get(tid), idx, fps, lb_cfg) if hints and lb_cfg else None
+        need = required_cycles(hint, cfg.min_cycles, lb_cfg) if lb_cfg else cfg.min_cycles
+        verdict = decide(hist.scores, hist.left, hist.right, fps, cfg, min_cycles=need)
+        if hint is not None and verdict.confidence > 0.0:  # temporal checks passed -> blend in the model
+            fused = fuse_confidence(verdict.confidence, hint, lb_cfg)
+            verdict = replace(verdict, confidence=fused, flashing=fused >= cfg.min_confidence)
         if verdict.flashing:
             hist.flash_frame, hist.flash_conf = idx, verdict.confidence
         active = hist.flash_frame is not None and idx - hist.flash_frame <= alert_hold
         confidence = verdict.confidence if verdict.flashing else (hist.flash_conf if active else 0.0)
 
         lightbar = None
-        if hist.lightbar_roi is not None and idx - hist.lightbar_frame <= lightbar_hold:
+        if hint is not None and hint.rel_box is not None:
+            crop = crop_box(box, frame.shape, lb_cfg)
+            lightbar = from_rel(hint.rel_box, crop) if crop else None  # model box, follows the vehicle
+        if lightbar is None and hist.lightbar_roi is not None and idx - hist.lightbar_frame <= lightbar_hold:
             lightbar = roi_to_frame(hist.lightbar_roi, band, cfg.roi_size)  # mapped onto the current box
 
-        results.append(VehicleResult(tid, tuple(box), confidence, lightbar, verdict, active))
+        swing = _swing(hist.scores, hist.left, hist.right)
+        results.append(VehicleResult(tid, tuple(box), confidence, lightbar, verdict, active, swing))
 
     state.frame_idx += 1
     reported = [r for r in results if r.active]

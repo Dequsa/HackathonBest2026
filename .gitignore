@@ -17,6 +17,8 @@ models/*
 !models/.gitkeep
 /out*/
 *.pt
+/datasets/
+/runs/
 
 # OS / editor
 .DS_Store

@@ -128,6 +128,77 @@ def test_lightbar_expires_while_alert_is_held(cfg: FlashConfig) -> None:
     assert results[-1].vehicles[0].lightbar_box is None
 
 
+PALE_BLUE = (245, 205, 180)  # BGR: daylight LED washed out to bluish white (saturation ~68 < sat_min)
+
+
+def thin_bar_frame(lit: bool) -> np.ndarray:
+    """A 3-px-tall light bar along the roof, like a distant car in 360p video."""
+    frame = np.full((H, W, 3), 40, np.uint8)
+    x0, y0, x1, _ = CAR
+    frame[y0:, x0:x1] = (70, 70, 70)
+    frame[y0 + 2 : y0 + 5, x0 + 60 : x1 - 60] = PALE_BLUE if lit else (150, 150, 150)
+    return frame
+
+
+def test_washed_out_thin_lightbar_is_detected(cfg: FlashConfig) -> None:
+    period = FPS / 4  # 4 Hz
+    frames = [thin_bar_frame((i % period) < period / 2) for i in range(int(2 * FPS))]
+    assert run(frames, cfg)[-1].emergency_active
+
+
+def test_static_pale_blue_is_ignored(cfg: FlashConfig) -> None:
+    frames = [thin_bar_frame(True)] * int(2 * FPS)  # e.g. sky or a light-blue car roof
+    assert not any(r.emergency_active for r in run(frames, cfg))
+
+
+def test_ignore_region_suppresses_lights_inside_it(cfg: FlashConfig) -> None:
+    from dataclasses import replace
+
+    x0, y0, x1, y1 = CAR
+    roof = (x0 / W, (y0 - 30) / H, x1 / W, (y0 + 30) / H)  # covers both light bars
+    results = run(blink(hz=3, seconds=2), replace(cfg, ignore_regions=(roof,)))
+    assert not any(r.emergency_active for r in results)
+
+
+NEAR = (250, 130, 470, 330)  # nearer vehicle: box reaches lower in the frame
+FAR = (300, 103, 420, 200)   # vehicle behind it, roof just above NEAR's roof line
+
+
+def two_vehicle_frames(light_rows: tuple[int, int]) -> list[np.ndarray]:
+    """Blinking blue lights across x 310-410 at the given rows, both vehicles drawn."""
+    frames, period = [], FPS / 3
+    for i in range(int(2 * FPS)):
+        f = np.full((H, W, 3), 40, np.uint8)
+        f[FAR[1] : FAR[3], FAR[0] : FAR[2]] = (60, 60, 60)
+        f[NEAR[1] : NEAR[3], NEAR[0] : NEAR[2]] = (80, 80, 80)
+        f[light_rows[0] : light_rows[1], 310:410] = BLUE if (i % period) < period / 2 else DIM
+        frames.append(f)
+    return frames
+
+
+def flagged(frames: list[np.ndarray], cfg: FlashConfig) -> set[int]:
+    state = FlashState()
+    for f in frames:
+        r = analyze_frame(f, [NEAR, FAR], [1, 2], state, FPS, cfg)
+    return {v.track_id for v in r.vehicles}
+
+
+def test_lights_behind_a_nearer_vehicle_go_to_the_vehicle_behind(cfg: FlashConfig) -> None:
+    from dataclasses import replace
+
+    frames = two_vehicle_frames((106, 114))  # on FAR's roof, above NEAR's roof line
+    assert flagged(frames, cfg) == {2}
+    assert 1 in flagged(frames, replace(cfg, exclusive_ownership=False))  # the bug this fixes
+
+
+def test_lights_on_the_nearer_vehicle_stay_with_it(cfg: FlashConfig) -> None:
+    from dataclasses import replace
+
+    frames = two_vehicle_frames((134, 142))  # on NEAR's roof, also inside FAR's box
+    assert flagged(frames, cfg) == {1}
+    assert 2 in flagged(frames, replace(cfg, exclusive_ownership=False))
+
+
 def test_count_transitions() -> None:
     assert count_transitions([0, 1, 0, 1, 0], 0.6, 0.4) == 4
     assert count_transitions([0.5] * 10, 0.6, 0.4) == 0

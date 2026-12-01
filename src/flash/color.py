@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Sequence
+
 import cv2
 import numpy as np
 
@@ -35,13 +37,25 @@ def _hue_range(h: np.ndarray, lo_hi: tuple[int, int]) -> np.ndarray:
 
 
 def emergency_color_mask(roi_bgr: np.ndarray, cfg: FlashConfig) -> np.ndarray:
-    """Bright, saturated blue (and optionally red) pixels, dilated. Returns uint8 0/255."""
+    """Pixels that look like a lit emergency light, dilated. Returns uint8 0/255.
+
+    Two ways to qualify:
+    - strongly saturated blue (or red) and bright: lights at night or up close;
+    - blue channel clearly above red and green and bright: daylight LEDs that the
+      camera washes out to a pale bluish white, which fail the saturation test.
+    """
     hsv = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2HSV)
     h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
     hue_ok = _hue_range(h, cfg.blue_hue)
     if cfg.use_red:
         hue_ok |= _hue_range(h, cfg.red_hue_low) | _hue_range(h, cfg.red_hue_high)
-    mask = (hue_ok & (s >= cfg.sat_min) & (v >= cfg.val_min)).astype(np.uint8) * 255
+    lit = hue_ok & (s >= cfg.sat_min) & (v >= cfg.val_min)
+
+    b = roi_bgr[..., 0].astype(np.int16)
+    rg_max = np.maximum(roi_bgr[..., 1], roi_bgr[..., 2]).astype(np.int16)
+    lit |= ((b - rg_max) >= cfg.blue_excess_min) & (b >= cfg.blue_excess_val_min)
+
+    mask = lit.astype(np.uint8) * 255
     if cfg.dilate_px > 0:
         k = 2 * cfg.dilate_px + 1
         mask = cv2.dilate(mask, np.ones((k, k), np.uint8))
@@ -53,3 +67,35 @@ def change_mask(roi_bgr: np.ndarray, past_roi_bgr: np.ndarray, cfg: FlashConfig)
     v_now = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2HSV)[..., 2]
     v_past = cv2.cvtColor(past_roi_bgr, cv2.COLOR_BGR2HSV)[..., 2]
     return (cv2.absdiff(v_now, v_past) >= cfg.diff_threshold).astype(np.uint8) * 255
+
+
+def blank_other_vehicles(mask: np.ndarray, band: Box, own_box: Box, other_boxes: Sequence[Box]) -> None:
+    """Zero lit pixels in this vehicle's roof band that belong to another vehicle (in place).
+
+    A pixel inside another vehicle's box belongs to that vehicle when it is
+    - above this vehicle's own box (in the band's extension above the roof), or
+    - inside this box too, and the other vehicle is nearer the camera (its box
+      reaches lower in the frame), so it hides whatever is behind it.
+    """
+    bx0, by0, bx1, by1 = band
+    own_top, own_bottom = own_box[1], own_box[3]
+    for ox0, oy0, ox1, oy1 in other_boxes:
+        ix0, ix1 = max(bx0, ox0), min(bx1, ox1)
+        if ix0 >= ix1:
+            continue
+        other_is_nearer = oy1 > own_bottom
+        top, bottom = max(by0, oy0), min(by1, oy1 if other_is_nearer else own_top)
+        if top < bottom:
+            mask[top - by0 : bottom - by0, ix0 - bx0 : ix1 - bx0] = 0
+
+
+def blank_ignored(mask: np.ndarray, band: Box, frame_shape: tuple[int, ...],
+                  regions: Sequence[tuple[float, float, float, float]]) -> None:
+    """Zero the parts of a band's mask that fall inside ignored screen regions (in place)."""
+    h, w = frame_shape[:2]
+    bx0, by0, bx1, by1 = band
+    for fx0, fy0, fx1, fy1 in regions:
+        ix0, iy0 = max(bx0, int(fx0 * w)), max(by0, int(fy0 * h))
+        ix1, iy1 = min(bx1, int(np.ceil(fx1 * w))), min(by1, int(np.ceil(fy1 * h)))
+        if ix0 < ix1 and iy0 < iy1:
+            mask[iy0 - by0 : iy1 - by0, ix0 - bx0 : ix1 - bx0] = 0

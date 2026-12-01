@@ -119,6 +119,34 @@ def _coverage(mask: np.ndarray) -> float:
     return float(mask.mean()) / 255.0
 
 
+def _padded_lit_shares(frame: np.ndarray, band: Box, box: Box, others: Sequence[Box],
+                       cfg: FlashConfig, red: bool) -> tuple[float, float, float]:
+    """Lit share of the roof band measured over a band grown by jitter_pad_frac of the box
+    (total, left, right). Shake moves the band over the car by a few pixels; over the larger
+    area blue paint stays inside and its share no longer wobbles, while a real light switching
+    on/off still changes it. Left/right are split at the unpadded band's centre x.
+    """
+    h, w = frame.shape[:2]
+    x0, y0, x1, y1 = band
+    bx0, by0, bx1, by1 = box
+    pad_x = int(round(cfg.jitter_pad_frac * (bx1 - bx0)))
+    pad_y = int(round(cfg.jitter_pad_frac * (by1 - by0)))
+    gx0, gy0 = max(0, x0 - pad_x), max(0, y0 - pad_y)
+    gx1, gy1 = min(w, x1 + pad_x), min(h, y1 + pad_y)
+    grown = (gx0, gy0, gx1, gy1)
+    mask = emergency_color_mask(frame[gy0:gy1, gx0:gx1], cfg, red=red)
+    blank_ignored(mask, grown, frame.shape, cfg.ignore_regions)
+    if cfg.exclusive_ownership:
+        blank_other_vehicles(mask, grown, box, others)
+
+    band_w, band_h = x1 - x0, y1 - y0
+    split = (x0 + x1) // 2  # unpadded band centre x
+    lit = mask > 0
+    left = float(np.count_nonzero(lit[:, : split - gx0])) / (max(1, split - x0) * band_h)
+    right = float(np.count_nonzero(lit[:, split - gx0:])) / (max(1, x1 - split) * band_h)
+    return float(np.count_nonzero(lit)) / (band_w * band_h), left, right
+
+
 def _signal(item: list) -> tuple[np.ndarray, float] | None:
     """The light series and swing of the check that is flashing for this vehicle."""
     _, _, _, hist, verdict, bright_verdict, _, blue_flash, bright_flash, _ = item
@@ -192,10 +220,16 @@ def analyze_frame(
             blank_other_vehicles(native, band, box, others)
         coverage = cv2.resize(native, cfg.roi_size, interpolation=cv2.INTER_AREA)  # 0-255 = lit share
         color = np.where(coverage > 0, 255, 0).astype(np.uint8)
-        half = coverage.shape[1] // 2
-        hist.scores.append(_coverage(coverage))
-        hist.left.append(_coverage(coverage[:, :half]))
-        hist.right.append(_coverage(coverage[:, half:]))
+        if cfg.jitter_pad_frac > 0:
+            lit, lit_left, lit_right = _padded_lit_shares(frame, band, box, others, cfg, red)
+            hist.scores.append(lit)
+            hist.left.append(lit_left)
+            hist.right.append(lit_right)
+        else:
+            half = coverage.shape[1] // 2
+            hist.scores.append(_coverage(coverage))
+            hist.left.append(_coverage(coverage[:, :half]))
+            hist.right.append(_coverage(coverage[:, half:]))
 
         # Lightbar = coloured pixels that also changed recently (drops static blue).
         # rois[0] is exactly diff_lag_frames old once the deque is full.

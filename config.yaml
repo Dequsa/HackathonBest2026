@@ -73,6 +73,10 @@ flash:
   reflection_sync_corr: 0.0  # two vehicles flashing in sync (correlation >= this, try 0.8), and one
   reflection_max_ratio: 0.5  # swings less than this x the other: the weaker one is a reflection
 
+  # Camera-shake / on-off contrast checks, 0 = off (try with scripts/eval_clips.py --set flash.x=y):
+  jitter_pad_frac: 0.0       # measure blue over a band grown by this share of box width/height, so shaking paint stays inside (try 0.1)
+  max_off_ratio: 0.0         # 10th/90th percentile of the light series: a real strobe goes dark (try 0.5)
+
   # Stability (output only; doesn't delay the first alert)
   alert_hold_s: 1.0        # keep a vehicle flagged this long after its last flashing verdict
   lightbar_hold_s: 0.5     # keep showing the lightbar box this long after the lights were last seen

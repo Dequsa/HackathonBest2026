@@ -222,6 +222,9 @@ class Viewer:
             (f"sharpness {vd.sharpness:.2f}  need >= {cfg.min_step_sharpness:g}" if cfg.min_step_sharpness > 0
              else f"sharpness {vd.sharpness:.2f}  (check off)",
              vd.sharpness >= cfg.min_step_sharpness if cfg.min_step_sharpness > 0 else None),
+            (f"off ratio {vd.off_ratio:.2f}  need <= {cfg.max_off_ratio:g}" if cfg.max_off_ratio > 0
+             else f"off ratio {vd.off_ratio:.2f}  (check off)",
+             vd.off_ratio <= cfg.max_off_ratio if cfg.max_off_ratio > 0 else None),
             (f"conf      {vd.confidence:.2f}  -> {'FLASHING' if vd.flashing else 'no'}", vd.flashing),
             ((f"BRIGHT check ({'roof band' if cfg.bright_region == 'roof' else 'whole box'}, near-white spots)" if bv is not None else
               f"BRIGHT check skipped: scene {self.scene_brightness():.0f} > {cfg.bright_max_scene_brightness:g}")

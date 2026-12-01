@@ -19,6 +19,7 @@ class FlashVerdict:
     hz: float
     lr_corr: float
     sharpness: float = 0.0  # mean size of the biggest frame-to-frame steps / swing (1 = instant on/off)
+    off_ratio: float = 0.0  # 10th percentile / 90th percentile: 0 = goes dark, high = never off
 
 
 def count_transitions(series: Sequence[float], on_frac: float, off_frac: float) -> int:
@@ -64,6 +65,17 @@ def step_sharpness(arr: np.ndarray, transitions: int) -> float:
     return float(min(1.0, steps.mean() / swing))
 
 
+def off_ratio(arr: np.ndarray) -> float:
+    """10th percentile / 90th percentile of the light series. A real strobe goes dark between
+    flashes, so this is ~0; shaken blue paint never turns off, so the ratio stays high
+    (e.g. 0.020/0.028 = 0.7)."""
+    if arr.size == 0:
+        return 0.0
+    low = float(np.percentile(arr, 10))
+    high = float(np.percentile(arr, 90))
+    return low / high if high > 0 else 0.0
+
+
 def decide(
     scores: Sequence[float],
     left: Sequence[float],
@@ -89,11 +101,17 @@ def decide(
     hz = cycles / duration if duration > 0 else 0.0
     corr = lr_correlation(left, right)
     sharp = step_sharpness(arr, int(round(2 * cycles)))
+    off = off_ratio(arr)
 
     if cfg.min_step_sharpness > 0 and sharp < cfg.min_step_sharpness:
-        return FlashVerdict(False, 0.0, swing, cycles, hz, corr, sharp)  # drifting, not switching
+        return FlashVerdict(False, 0.0, swing, cycles, hz, corr, sharp, off)  # drifting, not switching
     if swing < cfg.min_swing or cycles < min_cycles or not (cfg.min_hz <= hz <= cfg.max_hz):
-        return FlashVerdict(False, 0.0, swing, cycles, hz, corr, sharp)
+        return FlashVerdict(False, 0.0, swing, cycles, hz, corr, sharp, off)
+
+    # A real light goes (nearly) dark between flashes; shaken paint stays lit at all times.
+    if cfg.max_off_ratio > 0 and (float(np.percentile(arr, 90)) <= 0
+                                  or off > cfg.max_off_ratio):
+        return FlashVerdict(False, 0.0, swing, cycles, hz, corr, sharp, off)
 
     # Base confidence: half from swing strength, half from cycle count (each saturates at 1).
     swing_part = min(1.0, swing / (cfg.swing_saturation * cfg.min_swing))
@@ -106,4 +124,4 @@ def decide(
     if siren:
         conf += cfg.siren_conf_bonus
     conf = float(np.clip(conf, 0.0, 1.0))
-    return FlashVerdict(conf >= cfg.min_confidence, conf, swing, cycles, hz, corr, sharp)
+    return FlashVerdict(conf >= cfg.min_confidence, conf, swing, cycles, hz, corr, sharp, off)

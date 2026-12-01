@@ -70,6 +70,9 @@ class FlashConfig:
     min_step_sharpness: float = 0.0  # lights switch abruptly; reflections drift (0-1)
     reflection_sync_corr: float = 0.0  # two vehicles flashing in sync at least this much...
     reflection_max_ratio: float = 0.5  # ...and one swings this much less: it's a reflection
+    # Camera-shake and on/off contrast checks (0 = off):
+    jitter_pad_frac: float = 0.0  # measure blue over a band grown by this share of the box
+    max_off_ratio: float = 0.0  # 10th percentile of the series / 90th must be at most this
     alert_hold_s: float = 1.0
     lightbar_hold_s: float = 0.5
     # Screen areas to ignore, as (x0, y0, x1, y1) fractions of the frame, e.g. a channel

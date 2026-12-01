@@ -377,3 +377,182 @@ def test_reflection_check_keeps_antiphase_vehicle(cfg: FlashConfig) -> None:
 def test_count_transitions() -> None:
     assert count_transitions([0, 1, 0, 1, 0], 0.6, 0.4) == 4
     assert count_transitions([0.5] * 10, 0.6, 0.4) == 0
+
+
+JITTER = (4, 4, 4, 0, 0, -4, -4, -4, 0, 0)  # camera shake, 10-frame cycle = 3 Hz at 30 fps
+
+
+def blue_paint_frame(dy: int) -> np.ndarray:
+    """A car with a solid blue upper body, shifted vertically by dy (camera shake)."""
+    frame = np.full((H, W, 3), 40, np.uint8)
+    x0, y0, x1, y1 = CAR
+    frame[y0 + dy : y1 + dy, x0:x1] = (70, 70, 70)  # car body
+    frame[y0 + dy : y0 + 31 + dy, x0 + 10 : x1 - 10] = BLUE  # blue paint, never blinking
+    return frame
+
+
+def jittered_blue_car_frames() -> list[np.ndarray]:
+    """A blue car that never blinks, while the image shakes by a few px at 3 Hz."""
+    return [blue_paint_frame(JITTER[i % len(JITTER)]) for i in range(int(2 * FPS))]
+
+
+def run_shaken(frames: list[np.ndarray], cfg: FlashConfig) -> list:
+    """`run`, but the detector box lags the shake by one frame, so the band slides over the paint."""
+    state = FlashState()
+    out = []
+    for i, f in enumerate(frames):
+        dy = JITTER[(i - 1) % len(JITTER)]
+        box = (CAR[0], CAR[1] + dy, CAR[2], CAR[3] + dy)
+        out.append(analyze_frame(f, [box], [1], state, FPS, cfg))
+    return out
+
+
+def test_shaken_blue_car_is_falsely_flagged_by_default(cfg: FlashConfig) -> None:
+    assert any(r.emergency_active for r in run_shaken(jittered_blue_car_frames(), cfg))
+
+
+def test_jitter_pad_ignores_shaken_blue_car(cfg: FlashConfig) -> None:
+    from dataclasses import replace
+
+    results = run_shaken(jittered_blue_car_frames(), replace(cfg, jitter_pad_frac=0.1))
+    assert not any(r.emergency_active for r in results)
+
+
+def test_off_ratio_ignores_shaken_blue_car(cfg: FlashConfig) -> None:
+    from dataclasses import replace
+
+    results = run_shaken(jittered_blue_car_frames(), replace(cfg, max_off_ratio=0.5))
+    assert not any(r.emergency_active for r in results)
+
+
+@pytest.mark.parametrize("overrides", [
+    {"jitter_pad_frac": 0.1},
+    {"max_off_ratio": 0.5},
+    {"jitter_pad_frac": 0.1, "max_off_ratio": 0.5},
+])
+def test_real_blink_survives_the_shake_checks(cfg: FlashConfig, overrides: dict) -> None:
+    from dataclasses import replace
+
+    assert run(blink(hz=3, seconds=2), replace(cfg, **overrides))[-1].emergency_active
+
+
+def test_off_ratio_separates_strobe_from_steady_paint(cfg: FlashConfig) -> None:
+    from dataclasses import replace
+
+    from src.flash.temporal import decide, off_ratio
+
+    strobe = np.array([0, 0, 1, 1] * 8, np.float32)  # goes fully dark between flashes
+    paint = np.array([0.8, 0.8, 1, 1] * 8, np.float32)  # stays lit, only wobbles
+    assert off_ratio(strobe) == pytest.approx(0.0)
+    assert off_ratio(paint) == pytest.approx(0.8)
+
+    gated = replace(cfg, max_off_ratio=0.5)
+    assert decide(strobe, strobe, strobe, 5.0, gated).flashing
+    vd = decide(paint, paint, paint, 5.0, gated)
+    assert not vd.flashing and vd.confidence == 0.0
+    assert vd.swing > 0 and vd.cycles > 0 and vd.off_ratio == pytest.approx(0.8)
+
+
+# --- jitter_pad (shift-tolerant measurement) --------------------------------------
+
+
+def frame_history(frame: np.ndarray, cfg: FlashConfig, boxes: tuple = (CAR,),
+                  ids: tuple = (1,), tid: int = 1):
+    """History of one track after a single analyze_frame call."""
+    state = FlashState()
+    analyze_frame(frame, list(boxes), list(ids), state, FPS, cfg)
+    return state.tracks[tid]
+
+
+def test_jitter_pad_score_is_flat_when_blue_paint_shifts(cfg: FlashConfig) -> None:
+    from dataclasses import replace
+
+    padded = replace(cfg, jitter_pad_frac=0.1)
+    histories = [frame_history(blue_paint_frame(dy), padded) for dy in (0, 3, -3, 4, -4)]
+    for name in ("scores", "left", "right"):
+        values = [getattr(h, name)[-1] for h in histories]
+        assert max(values) - min(values) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_unpadded_score_moves_with_the_same_shift(cfg: FlashConfig) -> None:
+    values = [frame_history(blue_paint_frame(dy), cfg).scores[-1] for dy in (0, 3, -3, 4, -4)]
+    assert max(values) - min(values) > cfg.min_swing  # the wobble the pad removes
+
+
+def test_jitter_pad_score_is_lit_area_over_unpadded_band(cfg: FlashConfig) -> None:
+    from dataclasses import replace
+
+    from src.flash.color import roof_band
+
+    history = frame_history(blue_paint_frame(0), replace(cfg, jitter_pad_frac=0.1))
+    band = roof_band(CAR, (H, W, 3), cfg)
+    assert band is not None
+    band_area = (band[2] - band[0]) * (band[3] - band[1])
+    # 220x31 px of blue paint, dilated by dilate_px on every side
+    lit = (220 + 2 * cfg.dilate_px) * (31 + 2 * cfg.dilate_px)
+    assert history.scores[-1] == pytest.approx(lit / band_area)
+
+
+def test_jitter_pad_keeps_the_real_on_off_swing(cfg: FlashConfig) -> None:
+    from dataclasses import replace
+
+    padded = replace(cfg, jitter_pad_frac=0.1)
+    on = frame_history(make_frame(True), padded).scores[-1]
+    off = frame_history(make_frame(False), padded).scores[-1]
+    assert off == pytest.approx(0.0)
+    assert on - off > cfg.min_swing
+
+
+def test_jitter_pad_measures_above_the_unpadded_band(cfg: FlashConfig) -> None:
+    from dataclasses import replace
+
+    frame = np.full((H, W, 3), 40, np.uint8)
+    x0, y0, x1, y1 = CAR
+    frame[y0:y1, x0:x1] = (70, 70, 70)
+    frame[y0 - 34 : y0 - 24, x0 + 70 : x1 - 70] = BLUE  # only in the grown band
+    assert frame_history(frame, cfg).scores[-1] == 0.0
+    assert frame_history(frame, replace(cfg, jitter_pad_frac=0.1)).scores[-1] > 0.0
+
+
+def test_jitter_pad_splits_left_right_at_the_band_centre(cfg: FlashConfig) -> None:
+    from dataclasses import replace
+
+    history = frame_history(make_frame(True, side="left"), replace(cfg, jitter_pad_frac=0.1))
+    assert history.left[-1] > 0.0
+    assert history.right[-1] == 0.0
+    assert history.scores[-1] == pytest.approx(history.left[-1] / 2)  # equal-width halves
+
+
+def test_jitter_pad_applies_ignore_regions(cfg: FlashConfig) -> None:
+    from dataclasses import replace
+
+    x0, y0, x1, y1 = CAR
+    region = (x0 / W, (y0 - 40) / H, x1 / W, (y0 + 40) / H)  # band plus its padding
+    padded = replace(cfg, jitter_pad_frac=0.1, ignore_regions=(region,))
+    assert frame_history(blue_paint_frame(0), padded).scores[-1] == 0.0
+
+
+def test_jitter_pad_applies_exclusive_ownership(cfg: FlashConfig) -> None:
+    from dataclasses import replace
+
+    own, other = (300, 103, 420, 200), (280, 40, 440, 120)  # other box is above own roof
+    frame = np.full((H, W, 3), 40, np.uint8)
+    frame[own[1] : own[3], own[0] : own[2]] = (70, 70, 70)
+    frame[other[1] : other[3], other[0] : other[2]] = (70, 70, 70)
+    frame[80:100, 300:420] = BLUE  # above own roof, inside the other vehicle's box
+    padded = replace(cfg, jitter_pad_frac=0.1)
+    loose = frame_history(frame, replace(padded, exclusive_ownership=False), (own, other), (1, 2))
+    owned = frame_history(frame, padded, (own, other), (1, 2))
+    assert loose.scores[-1] > 0.0  # the grown band sees it...
+    assert owned.scores[-1] == 0.0  # ...but it belongs to the other vehicle
+
+
+def test_jitter_pad_clips_to_the_frame(cfg: FlashConfig) -> None:
+    from dataclasses import replace
+
+    box = (0, 0, 80, 60)
+    frame = np.full((H, W, 3), 40, np.uint8)
+    frame[0:30, 0:80] = BLUE
+    history = frame_history(frame, replace(cfg, jitter_pad_frac=0.1), boxes=(box,))
+    assert history.scores[-1] > 0.0
+    assert history.left[-1] > 0.0 and history.right[-1] > 0.0

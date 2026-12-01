@@ -7,7 +7,7 @@ runners call. All per-track history lives in `FlashState`, which the caller owns
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Sequence
 
 import cv2
@@ -19,6 +19,7 @@ from src.flash.color import (
     Box,
     blank_ignored,
     blank_other_vehicles,
+    bright_mask,
     change_mask,
     emergency_color_mask,
     extract_roi,
@@ -33,6 +34,11 @@ class TrackHistory:
     left: deque[float]
     right: deque[float]
     rois: deque[np.ndarray]
+    # Whole-box brightness flicker (any colour) and blue seen anywhere in the box
+    bright: deque[float]
+    bright_left: deque[float]
+    bright_right: deque[float]
+    box_blue: deque[float]
     last_frame: int = 0
     # Lightbar kept in ROI coordinates so it follows the vehicle as its box moves.
     lightbar_roi: Box | None = None
@@ -53,8 +59,11 @@ class VehicleResult:
     box: Box
     confidence: float
     lightbar_box: Box | None
-    verdict: FlashVerdict
+    verdict: FlashVerdict  # blue check on the roof band
     active: bool = False  # flashing now, or within alert_hold_s of the last flash
+    bright_verdict: FlashVerdict | None = None  # brightness check on the whole box
+    blue_seen: bool = False  # some blue in the box within the window (confirms a bright flash)
+    source: str = ""  # which check is flashing now: "blue", "bright", "blue+bright" or ""
 
 
 @dataclass(frozen=True)
@@ -71,7 +80,28 @@ def _new_history(fps: float, cfg: FlashConfig) -> TrackHistory:
         left=deque(maxlen=win),
         right=deque(maxlen=win),
         rois=deque(maxlen=max(1, cfg.diff_lag_frames)),
+        bright=deque(maxlen=win),
+        bright_left=deque(maxlen=win),
+        bright_right=deque(maxlen=win),
+        box_blue=deque(maxlen=win),
     )
+
+
+def _box_masks(frame: np.ndarray, box: Box, others: Sequence[Box],
+               cfg: FlashConfig) -> tuple[np.ndarray, np.ndarray] | None:
+    """Bright (any colour) and blue coverage over the whole vehicle box, shrunk to box_size."""
+    h, w = frame.shape[:2]
+    x0, y0, x1, y1 = max(0, box[0]), max(0, box[1]), min(w, box[2]), min(h, box[3])
+    if x1 - x0 < 2 or y1 - y0 < 2:
+        return None
+    crop, region = frame[y0:y1, x0:x1], (x0, y0, x1, y1)
+    out = []
+    for mask in (bright_mask(crop, cfg), emergency_color_mask(crop, cfg)):
+        blank_ignored(mask, region, frame.shape, cfg.ignore_regions)
+        if cfg.exclusive_ownership:
+            blank_other_vehicles(mask, region, box, others)
+        out.append(cv2.resize(mask, cfg.box_size, interpolation=cv2.INTER_AREA))
+    return out[0], out[1]
 
 
 def _coverage(mask: np.ndarray) -> float:
@@ -88,6 +118,10 @@ def analyze_frame(
     cfg: FlashConfig,
 ) -> FrameResult:
     idx = state.frame_idx
+    # The bright check targets lights blown out to white, which happens in dark scenes;
+    # in daylight it mostly picks up reflections of the real lights on nearby cars.
+    scene_brightness = float(cv2.resize(frame, (64, 36), interpolation=cv2.INTER_AREA).max(axis=2).mean())
+    bright_on = cfg.bright_check and scene_brightness <= cfg.bright_max_scene_brightness
     alert_hold = int(round(cfg.alert_hold_s * fps))
     lightbar_hold = int(round(cfg.lightbar_hold_s * fps))
     results: list[VehicleResult] = []
@@ -103,10 +137,11 @@ def analyze_frame(
         # Test colours at full resolution, then shrink the mask: shrinking the image
         # first averages a thin (2-3 px) light bar with the roof and hides it.
         x0, y0, x1, y1 = band
+        others = [b for b, t in zip(boxes, track_ids) if t != tid]
         native = emergency_color_mask(frame[y0:y1, x0:x1], cfg)
         blank_ignored(native, band, frame.shape, cfg.ignore_regions)
         if cfg.exclusive_ownership:
-            blank_other_vehicles(native, band, box, [b for b, t in zip(boxes, track_ids) if t != tid])
+            blank_other_vehicles(native, band, box, others)
         coverage = cv2.resize(native, cfg.roi_size, interpolation=cv2.INTER_AREA)  # 0-255 = lit share
         color = np.where(coverage > 0, 255, 0).astype(np.uint8)
         half = coverage.shape[1] // 2
@@ -125,16 +160,40 @@ def analyze_frame(
         hist.rois.append(roi)
 
         verdict = decide(hist.scores, hist.left, hist.right, fps, cfg)
-        if verdict.flashing:
-            hist.flash_frame, hist.flash_conf = idx, verdict.confidence
+
+        # Colour-blind check over the whole box, for lights blown out to white.
+        bright_verdict, blue_seen = None, False
+        if bright_on:
+            masks = _box_masks(frame, box, others, cfg)
+            if masks is not None:
+                bright, blue = masks
+                bh = bright.shape[1] // 2
+                hist.bright.append(_coverage(bright))
+                hist.bright_left.append(_coverage(bright[:, :bh]))
+                hist.bright_right.append(_coverage(bright[:, bh:]))
+                hist.box_blue.append(_coverage(blue))
+            if hist.bright:
+                bright_verdict = decide(hist.bright, hist.bright_left, hist.bright_right, fps,
+                                        replace(cfg, min_swing=cfg.bright_min_swing))
+                blue_seen = max(hist.box_blue) >= cfg.blue_confirm_min
+
+        blue_flash = verdict.flashing
+        bright_flash = bright_verdict is not None and bright_verdict.flashing and blue_seen
+        flashing = blue_flash or bright_flash
+        source = "+".join(n for n, on in (("blue", blue_flash), ("bright", bright_flash)) if on)
+        conf_now = max(verdict.confidence if blue_flash else 0.0,
+                       bright_verdict.confidence if bright_flash else 0.0)
+        if flashing:
+            hist.flash_frame, hist.flash_conf = idx, conf_now
         active = hist.flash_frame is not None and idx - hist.flash_frame <= alert_hold
-        confidence = verdict.confidence if verdict.flashing else (hist.flash_conf if active else 0.0)
+        confidence = conf_now if flashing else (hist.flash_conf if active else 0.0)
 
         lightbar = None
         if hist.lightbar_roi is not None and idx - hist.lightbar_frame <= lightbar_hold:
             lightbar = roi_to_frame(hist.lightbar_roi, band, cfg.roi_size)  # mapped onto the current box
 
-        results.append(VehicleResult(tid, tuple(box), confidence, lightbar, verdict, active))
+        results.append(VehicleResult(tid, tuple(box), confidence, lightbar, verdict, active,
+                                     bright_verdict, blue_seen, source))
 
     state.frame_idx += 1
     reported = [r for r in results if r.active]

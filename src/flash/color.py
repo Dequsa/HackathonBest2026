@@ -62,6 +62,23 @@ def emergency_color_mask(roi_bgr: np.ndarray, cfg: FlashConfig) -> np.ndarray:
     return mask
 
 
+def bright_mask(crop_bgr: np.ndarray, cfg: FlashConfig) -> np.ndarray:
+    """Small, near-white, very bright spots: light centres clipped by overexposure. uint8 0/255.
+
+    Overexposed LEDs clip to white and lose their colour, so this ignores hue but keeps
+    only low-saturation pixels (coloured lights, including amber indicators and red
+    brake lights, are left to the colour checks). A white top-hat keeps only spots much
+    brighter than their surroundings and smaller than bright_spot_frac of the box, so
+    large bright areas (white or yellow paint in daylight, sky) don't count.
+    """
+    hsv = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2HSV)
+    s, v = hsv[..., 1], hsv[..., 2]
+    k = max(3, int(round(min(v.shape) * cfg.bright_spot_frac)) | 1)
+    tophat = cv2.morphologyEx(v, cv2.MORPH_TOPHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    bright = (v >= cfg.bright_val_min) & (s <= cfg.bright_sat_max) & (tophat >= cfg.bright_contrast_min)
+    return bright.astype(np.uint8) * 255
+
+
 def change_mask(roi_bgr: np.ndarray, past_roi_bgr: np.ndarray, cfg: FlashConfig) -> np.ndarray:
     """Pixels whose brightness changed vs. an earlier ROI of the same track. uint8 0/255."""
     v_now = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2HSV)[..., 2]

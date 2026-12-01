@@ -64,6 +64,16 @@ class FlashConfig:
     # logo or a dashcam timestamp overlay that would otherwise look like lights.
     ignore_regions: tuple[tuple[float, float, float, float], ...] = ()
     exclusive_ownership: bool = True
+    # Colour-blind brightness flicker over the whole vehicle box (blown-out lights)
+    bright_check: bool = True
+    bright_val_min: int = 240
+    bright_sat_max: int = 80
+    bright_min_swing: float = 0.004
+    blue_confirm_min: float = 0.001
+    box_size: tuple[int, int] = (64, 48)
+    bright_spot_frac: float = 0.15
+    bright_contrast_min: int = 40
+    bright_max_scene_brightness: float = 100.0
 
 
 @dataclass(frozen=True)

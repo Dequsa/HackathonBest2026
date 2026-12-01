@@ -69,6 +69,20 @@ flash:
   # boxes go to the nearer vehicle (box reaching lower in the frame).
   exclusive_ownership: true
 
+  # Brightness flicker over the WHOLE vehicle box, near-white spots only: catches lights so
+  # overexposed they clip to white (night, close range) and grille/bumper lights.
+  # A bright-only flash counts only if some blue was seen in the box within window_s.
+  bright_check: true
+  bright_val_min: 240           # brightness (0-255) that counts as a blown-out light
+  bright_sat_max: 80            # near-white only (clipped light centres); coloured lights are the colour checks' job
+  bright_min_swing: 0.004       # bright share of the whole box; lights are small vs. a whole car
+  blue_confirm_min: 0.001       # min blue share of the box, seen at least once in the window
+  box_size: [64, 48]            # whole-box masks are shrunk to this (area-averaged) for the stats
+  bright_spot_frac: 0.15        # a light must be smaller than this share of the box (bright paint is not)
+  bright_contrast_min: 40       # ...and this much brighter than its surroundings (white top-hat)
+  bright_max_scene_brightness: 100  # only in dark scenes (mean of max(B,G,R), 0-255): in daylight the bright
+                                    # check caught reflections of real lights on nearby cars (tuned on test1: night 26-56, day 86-110)
+
 output:
   fps_overlay: true
   draw_all_tracks: false

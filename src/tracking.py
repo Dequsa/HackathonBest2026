@@ -61,10 +61,14 @@ class IouTracker:
                 used_t.add(self._next_id)
                 self._next_id += 1
 
-        live = [(t.box, tid) for tid, t in self._tracks.items() if tid in used_t]
-        return [b for b, _ in live], [tid for _, tid in live]
+        return self._live()
 
     def predict(self) -> tuple[list[Box], list[int]]:
         """Boxes for frames where the detector is skipped (inference_interval > 1)."""
-        live = [(t.box, tid) for tid, t in self._tracks.items() if t.missed == 0]
+        return self._live()
+
+    def _live(self) -> tuple[list[Box], list[int]]:
+        # Tracks missed for up to coast_frames keep their last box, so a detector
+        # dropout of a frame or two doesn't drop the vehicle (and its alert).
+        live = [(t.box, tid) for tid, t in self._tracks.items() if t.missed <= self.cfg.coast_frames]
         return [b for b, _ in live], [tid for _, tid in live]

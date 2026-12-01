@@ -24,6 +24,7 @@ class DetectorConfig:
 class TrackerConfig:
     iou_match: float = 0.3
     max_missed_frames: int = 15
+    coast_frames: int = 6
 
 
 @dataclass(frozen=True)

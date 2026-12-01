@@ -11,7 +11,8 @@ detector:
 
 tracker:
   iou_match: 0.3
-  max_missed_frames: 15
+  max_missed_frames: 15    # forget a track after this many frames without a detection
+  coast_frames: 6          # keep reporting a missed track at its last box for this many frames
 
 flash:
   # Roof band: top fraction of the vehicle box, optionally extended above it

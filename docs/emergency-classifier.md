@@ -42,21 +42,10 @@ vehicle (red = high, orange = mid, grey = low). DL Streamer runner: not wired ye
 | CLIP crops classified | - | 58 (every 10 frames per suspect track) |
 | Extra cost per frame (i5 CPU) | - | ~12 ms (CLIP ~8 ms avg + second flash pass ~4 ms) |
 
-### OCR of vehicle lettering (`src/classify/ocr.py`, `ocr:` in config)
+### OCR of vehicle lettering: removed
 
-RapidOCR (PP-OCR det + rec, ONNX) on OpenVINO, installed with `uv sync --extra ocr`. Runs only on
-vehicles whose lights are flashing and that CLIP does not already rate "high", every 15 frames, at
-most 3 reads per vehicle and 1 per frame; also reads the mirrored crop (AMBULANCE on bonnets).
-A keyword match (multi-language list, accent-free, 1-2 OCR slips allowed) raises `p_emergency` to
-at least 0.9 for that track. No match changes nothing.
-
-| Check | Result |
-|---|---|
-| Rendered "POLICJA", mirrored "AMBULANCE" | read correctly |
-| Read time per crop (i5 CPU, 640 px detector side) | ~20-50 ms for a single word, ~130-170 ms for a busy bus side |
-| Synthetic bus with big "POLICJA" lettering | CLIP alone already gives `p_emergency` 0.71-0.92, OCR not needed |
-| Ordinary bus, blue bar flashing | 3 reads total, no word, still no alert; ~6 ms/frame averaged over the clip |
-| Real dashcam lettering (small, blurred, night) | **not tested yet** |
+An OCR check (RapidOCR PP-OCR on OpenVINO) was tried and removed: it was not measured to help on
+real clips (small, blurred lettering) and CLIP already reads big lettering, at 20-170 ms per read.
 
 Cost levers if needed: longer `interval_frames` once a track's tier is stable, stricter
 `suspect_swing_frac`, CLIP on NPU/GPU, `red_for_emergency: false`.
@@ -79,12 +68,10 @@ Cost levers if needed: longer `interval_frames` once a track's tier is stable, s
   If real clips show this: raise `low` (e.g. 0.25) or skip classification of truncated boxes.
 - Unknown `p` (box under `min_box_px`, or not yet a suspect) keeps the old blue-only rule, so far
   away vehicles are not gated and far away red-only (US) lights are not accepted.
-- Cost on the i5 CPU: CLIP ~40 ms per crop, OCR ~20-170 ms per read; NPU/GPU on the presentation
+- Cost on the i5 CPU: CLIP ~40 ms per crop; NPU/GPU on the presentation
   laptop not measured.
 - Only the dev runner is wired; the DL Streamer runner (`dls.py`, `gva_callback.py`) is not.
 - `uv.lock` was written by uv 0.13 (lock format 5): if `uv sync` complains, run `uv self update`.
-- rapidocr depends on `opencv-python-headless`, which would replace cv2 with a build without GUI
-  (debug viewer windows). `pyproject.toml` overrides it away (`[tool.uv] override-dependencies`).
 
 ## Checklist
 
@@ -111,6 +98,3 @@ Integration (with the flash-logic owner)
 - [ ] Decision rule above in the flash/decision code, red allowed only for high `p_emergency`
 - [ ] TTAL not worse than without the classifier; pipeline FPS drop < 10 % (proposal)
 - [ ] DL Streamer runner equivalent (`gvaclassify` / NPU)
-
-Next (only if CLIP misses readable cases): OCR of "POLICE / POLICJA / AMBULANCE / FIRE …" as extra
-positive evidence.

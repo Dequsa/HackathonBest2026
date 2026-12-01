@@ -170,23 +170,6 @@ class ClassifierConfig:
 
 
 @dataclass(frozen=True)
-class OcrConfig:
-    """Optional lettering check (src/classify/ocr.py): a service word on the vehicle -> emergency."""
-
-    enabled: bool = False
-    model_dir: str = "models/ocr"  # local PP-OCR ONNX files (scripts/fetch_ocr_models.py)
-    det_side_len: int = 640  # longest side of the crop fed to the text detector
-    min_box_px: int = 80  # shorter vehicle-box side below this -> text unreadable, skip
-    min_text_score: float = 0.6  # drop OCR lines recognised with lower confidence
-    interval_frames: int = 15  # re-read a flashing track every N frames until a word is found
-    max_attempts: int = 3  # give up on a track after this many reads without a word
-    max_per_frame: int = 1  # OCR calls per frame (round-robin over suspects)
-    try_mirrored: bool = True  # also read the horizontally flipped crop (AMBULANCE on bonnets)
-    boost: float = 0.9  # p_emergency becomes at least this once a word is found (sticky per track)
-    keywords: tuple[str, ...] = ("POLICE", "POLICJA", "AMBULANCE", "STRAZ", "FIRE")
-
-
-@dataclass(frozen=True)
 class Config:
     detector: DetectorConfig = field(default_factory=DetectorConfig)
     tracker: TrackerConfig = field(default_factory=TrackerConfig)
@@ -195,7 +178,6 @@ class Config:
     audio: AudioConfig = field(default_factory=AudioConfig)
     siren: SirenConfig = field(default_factory=SirenConfig)
     classifier: ClassifierConfig = field(default_factory=ClassifierConfig)
-    ocr: OcrConfig = field(default_factory=OcrConfig)
 
 
 def _build(cls: type, raw: dict[str, Any] | None) -> Any:
@@ -221,5 +203,4 @@ def load_config(path: str | Path = "config.yaml") -> Config:
         audio=_build(AudioConfig, raw.get("audio")),
         siren=_build(SirenConfig, raw.get("siren")),
         classifier=_build(ClassifierConfig, raw.get("classifier")),
-        ocr=_build(OcrConfig, raw.get("ocr")),
     )

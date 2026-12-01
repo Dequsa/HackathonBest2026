@@ -1,5 +1,7 @@
 # Do Desquosa: prośba o wyniki testów na klipach
 
+> **Uwaga (2026-12-01):** OCR został usunięty z kodu (`src/classify/ocr.py`, sekcja `ocr:` w configu, extra `ocr`). Fragmenty o OCR poniżej są historyczne.
+
 Cześć! Nie mam u siebie Waszych nagrań, więc proszę o puszczenie dwóch testów na Twoim komputerze
 z klipami i odesłanie wyników (wklej je na końcu tego pliku albo w komentarzu do PR / na czacie).
 Oba testy niczego nie zmieniają w repo ani w `main`.

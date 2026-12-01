@@ -42,48 +42,12 @@ class FakeClassifier:
         return [self.p] * len(boxes)
 
 
-class FakeReader:
-    def __init__(self, word: str | None) -> None:
-        self.word, self.calls = word, 0
-
-    def __call__(self, frame: np.ndarray, box: tuple) -> str | None:
-        self.calls += 1
-        return self.word
-
-
-def run(frames: list[np.ndarray], p: float | None, reader: FakeReader | None = None,
-        **cc: object) -> tuple[list, FakeClassifier]:
+def run(frames: list[np.ndarray], p: float | None, **cc: object) -> tuple[list, FakeClassifier]:
     cfg = Config()
-    cfg = replace(cfg, classifier=replace(cfg.classifier, enabled=True, **cc),
-                  ocr=replace(cfg.ocr, enabled=reader is not None))
+    cfg = replace(cfg, classifier=replace(cfg.classifier, enabled=True, **cc))
     clf = FakeClassifier(p)
-    d = EmergencyDecider(cfg, FPS, classifier=clf, reader=reader)
+    d = EmergencyDecider(cfg, FPS, classifier=clf)
     return [d.step(f, [CAR], [1]) for f in frames], clf
-
-
-def test_ocr_word_rescues_vehicle_clip_rated_low() -> None:
-    reader = FakeReader("POLICE")
-    res, _ = run(blink(BLUE), p=0.05, reader=reader)
-    assert res[-1].emergency_active
-    assert reader.calls == 1  # sticky once found
-
-
-def test_ocr_word_enables_red_lights() -> None:
-    res, _ = run(blink(RED), p=None, reader=FakeReader("AMBULANCE"))
-    assert res[-1].emergency_active
-
-
-def test_ocr_without_word_changes_nothing() -> None:
-    reader = FakeReader(None)
-    res, _ = run(blink(BLUE, seconds=3), p=0.05, reader=reader)
-    assert not any(r.emergency_active for r in res)
-    assert 1 <= reader.calls <= Config().ocr.max_attempts  # gives up after max_attempts reads
-
-
-def test_ocr_skipped_when_clip_already_sure() -> None:
-    reader = FakeReader("POLICE")
-    run(blink(BLUE), p=0.9, reader=reader)
-    assert reader.calls == 0
 
 
 def test_emergency_vehicle_blue_flashing_alerts() -> None:
@@ -115,7 +79,7 @@ def test_red_disabled_by_config() -> None:
 
 def test_siren_reaches_the_classifier_path() -> None:
     cfg = Config()
-    cfg = replace(cfg, classifier=replace(cfg.classifier, enabled=True), ocr=replace(cfg.ocr, enabled=False))
+    cfg = replace(cfg, classifier=replace(cfg.classifier, enabled=True))
     d = EmergencyDecider(cfg, FPS, classifier=FakeClassifier(0.9))
     frames = blink(BLUE)
     assert d.step(frames[0], [CAR], [1], siren=True).siren  # overlay + flash logic see it
@@ -174,7 +138,7 @@ def test_decide_vehicle_table(p: float, blue_conf: float, red_active: bool, expe
 
 def test_lit_neighbour_of_emergency_vehicle_is_dropped() -> None:
     cfg = replace(Config(), classifier=replace(Config().classifier, enabled=True))
-    d = EmergencyDecider(cfg, FPS, classifier=FakeClassifier(None), reader=None)
+    d = EmergencyDecider(cfg, FPS, classifier=FakeClassifier(None))
     amb, nxt, far = (100, 100, 200, 180), (210, 110, 300, 180), (500, 100, 600, 180)
     d.p = {1: 0.9, 2: 0.3, 3: 0.3}
     vs = [replace(_vr(True, 0.8), track_id=t, box=b) for t, b in ((1, amb), (2, nxt), (3, far))]
@@ -197,7 +161,7 @@ def _veh(tid: int, box: tuple, lightbar: tuple | None = None) -> VehicleResult:
 def _decider(p: dict[int, float]) -> EmergencyDecider:
     cfg = Config()
     cfg = replace(cfg, classifier=replace(cfg.classifier, enabled=True))
-    d = EmergencyDecider(cfg, FPS, classifier=FakeClassifier(None), reader=None)
+    d = EmergencyDecider(cfg, FPS, classifier=FakeClassifier(None))
     d.p.update(p)
     return d
 
@@ -232,7 +196,7 @@ def test_weaker_synced_flasher_is_dropped_as_reflection() -> None:
     cfg = Config()
     cfg = replace(cfg, classifier=replace(cfg.classifier, enabled=True, reflection_sync_corr=0.8,
                                           reflection_max_ratio=0.5))
-    d = EmergencyDecider(cfg, FPS, classifier=FakeClassifier(None), reader=None)
+    d = EmergencyDecider(cfg, FPS, classifier=FakeClassifier(None))
     d.p.update({1: 0.9, 2: 0.6})
     wave = np.array([1.0, 0.0] * 10, np.float32)
     for tid, amp in ((1, 0.5), (2, 0.1)):  # 2 flashes in step with 1, at a fifth of the swing

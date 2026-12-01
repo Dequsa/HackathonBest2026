@@ -1,5 +1,7 @@
 # Rozpoznawanie pojazdów służb, czerwone światła, OCR i tracking z Kalmanem
 
+> **Uwaga (2026-12-01):** OCR został usunięty z kodu (`src/classify/ocr.py`, sekcja `ocr:` w configu, extra `ocr`). Fragmenty o OCR poniżej są historyczne.
+
 Dokumentacja części „osoby 3” (stan: 2026-12-01). Szczegóły techniczne po angielsku:
 [docs/emergency-classifier.md](emergency-classifier.md) oraz `docs/kalman-tracking.md`
 (na gałęzi `feat/kalman-tracking`). Prośba o testy na prawdziwych klipach: [DO-desquosa.md](../DO-desquosa.md).

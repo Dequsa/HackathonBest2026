@@ -14,17 +14,17 @@ The YOLO11n models (OpenVINO INT8 + FP16) are in `models/`, so no PyTorch is nee
 Outputs: `out/<name>_annotated.mp4` (with whole-pipeline FPS overlay) and `out/<name>.jsonl` (one record per frame).
 
 **Audio (optional):** if the clip has an audio track and `ffmpeg` is installed, YAMNet listens for sirens every 0.5 s. A heard siren only lowers the bar for vehicles that already flash (fewer cycles needed, red lights allowed, small confidence bonus); it never raises an alert by itself. Without audio the pipeline behaves exactly as before. Check a clip's audio with `python -m src.audio clips/input.mp4`.
-### Emergency-vehicle classifier (CLIP + optional OCR)
+### Emergency-vehicle classifier (CLIP)
 
 Alerts are gated on "is it an emergency-services vehicle?" and red lights count for those vehicles
-(`classifier:` / `ocr:` in `config.yaml`, details in [docs/emergency-classifier.md](docs/emergency-classifier.md)):
+(`classifier:` in `config.yaml`, details in [docs/emergency-classifier.md](docs/emergency-classifier.md)):
 
 ```bash
-uv sync --extra export --extra ocr
+uv sync --extra export
 uv run --extra export python scripts/export_clip.py   # once: CLIP image encoder -> models/clip_b32/
 ```
 
-Set `classifier.enabled: false` to run without it; without the `ocr` extra the pipeline runs without OCR.
+Set `classifier.enabled: false` to run without it.
 
 ## Try it on a random clip
 
@@ -54,7 +54,7 @@ src/flash/       pure detection logic (HSV mask, blobs, temporal decision), shar
 src/detect/      OpenVINO wrappers: YOLO vehicles, YAMNet siren score
 src/audio/       audio decode (ffmpeg), siren hysteresis, SirenListener for the runners
 src/tracking.py  IoU tracker (dev runner; DL Streamer uses gvatrack)
-src/classify/    CLIP emergency-vehicle classifier, OCR of lettering, final alert decision (dev runner)
+src/classify/    CLIP emergency-vehicle classifier, final alert decision (dev runner)
 src/detect/      OpenVINO YOLO wrapper (dev runner)
 src/tracking.py  IoU tracker + Kalman motion prediction (dev runner; DL Streamer uses gvatrack), see docs/kalman-tracking.md
 src/output/      JSON schema + JSONL writer + video annotation

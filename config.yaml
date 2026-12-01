@@ -147,11 +147,13 @@ classifier:
 
 # Optional lettering check (src/classify/ocr.py, RapidOCR PP-OCR on OpenVINO): a service word
 # read on a flashing vehicle raises p_emergency to at least `boost` (sticky per track).
-# Needs: uv sync --extra ocr   (models download on first use). Runs only on vehicles whose lights
-# are flashing and that CLIP doesn't already rate as emergency; ~170 ms per read on an i5 CPU,
-# so at most max_per_frame reads per frame and max_attempts per vehicle.
+# Needs: uv sync --extra ocr  and the local models: uv run python scripts/fetch_ocr_models.py
+# (nothing is downloaded at run time). Runs only on vehicles whose lights are flashing and that
+# CLIP doesn't already rate as emergency; ~170 ms per read on an i5 CPU, so at most
+# max_per_frame reads per frame and max_attempts per vehicle.
 ocr:
   enabled: true
+  model_dir: models/ocr    # PP-OCRv6 det + rec (+ unused cls) ONNX, run by OpenVINO
   det_side_len: 640        # longest side fed to the text detector (480: faster, less detail)
   min_box_px: 80           # vehicle boxes smaller than this are unreadable -> skipped
   min_text_score: 0.6

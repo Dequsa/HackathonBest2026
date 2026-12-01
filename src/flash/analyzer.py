@@ -15,7 +15,15 @@ import numpy as np
 
 from src.config import FlashConfig
 from src.flash.blobs import blobs_bbox, roi_to_frame
-from src.flash.color import Box, blank_ignored, change_mask, emergency_color_mask, extract_roi, roof_band
+from src.flash.color import (
+    Box,
+    blank_ignored,
+    blank_other_vehicles,
+    change_mask,
+    emergency_color_mask,
+    extract_roi,
+    roof_band,
+)
 from src.flash.temporal import FlashVerdict, decide
 
 
@@ -97,6 +105,8 @@ def analyze_frame(
         x0, y0, x1, y1 = band
         native = emergency_color_mask(frame[y0:y1, x0:x1], cfg)
         blank_ignored(native, band, frame.shape, cfg.ignore_regions)
+        if cfg.exclusive_ownership:
+            blank_other_vehicles(native, band, box, [b for b, t in zip(boxes, track_ids) if t != tid])
         coverage = cv2.resize(native, cfg.roi_size, interpolation=cv2.INTER_AREA)  # 0-255 = lit share
         color = np.where(coverage > 0, 255, 0).astype(np.uint8)
         half = coverage.shape[1] // 2

@@ -160,6 +160,45 @@ def test_ignore_region_suppresses_lights_inside_it(cfg: FlashConfig) -> None:
     assert not any(r.emergency_active for r in results)
 
 
+NEAR = (250, 130, 470, 330)  # nearer vehicle: box reaches lower in the frame
+FAR = (300, 103, 420, 200)   # vehicle behind it, roof just above NEAR's roof line
+
+
+def two_vehicle_frames(light_rows: tuple[int, int]) -> list[np.ndarray]:
+    """Blinking blue lights across x 310-410 at the given rows, both vehicles drawn."""
+    frames, period = [], FPS / 3
+    for i in range(int(2 * FPS)):
+        f = np.full((H, W, 3), 40, np.uint8)
+        f[FAR[1] : FAR[3], FAR[0] : FAR[2]] = (60, 60, 60)
+        f[NEAR[1] : NEAR[3], NEAR[0] : NEAR[2]] = (80, 80, 80)
+        f[light_rows[0] : light_rows[1], 310:410] = BLUE if (i % period) < period / 2 else DIM
+        frames.append(f)
+    return frames
+
+
+def flagged(frames: list[np.ndarray], cfg: FlashConfig) -> set[int]:
+    state = FlashState()
+    for f in frames:
+        r = analyze_frame(f, [NEAR, FAR], [1, 2], state, FPS, cfg)
+    return {v.track_id for v in r.vehicles}
+
+
+def test_lights_behind_a_nearer_vehicle_go_to_the_vehicle_behind(cfg: FlashConfig) -> None:
+    from dataclasses import replace
+
+    frames = two_vehicle_frames((106, 114))  # on FAR's roof, above NEAR's roof line
+    assert flagged(frames, cfg) == {2}
+    assert 1 in flagged(frames, replace(cfg, exclusive_ownership=False))  # the bug this fixes
+
+
+def test_lights_on_the_nearer_vehicle_stay_with_it(cfg: FlashConfig) -> None:
+    from dataclasses import replace
+
+    frames = two_vehicle_frames((134, 142))  # on NEAR's roof, also inside FAR's box
+    assert flagged(frames, cfg) == {1}
+    assert 2 in flagged(frames, replace(cfg, exclusive_ownership=False))
+
+
 def test_count_transitions() -> None:
     assert count_transitions([0, 1, 0, 1, 0], 0.6, 0.4) == 4
     assert count_transitions([0.5] * 10, 0.6, 0.4) == 0

@@ -63,6 +63,7 @@ class FlashConfig:
     # Screen areas to ignore, as (x0, y0, x1, y1) fractions of the frame, e.g. a channel
     # logo or a dashcam timestamp overlay that would otherwise look like lights.
     ignore_regions: tuple[tuple[float, float, float, float], ...] = ()
+    exclusive_ownership: bool = True
 
 
 @dataclass(frozen=True)

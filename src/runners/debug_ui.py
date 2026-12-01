@@ -26,7 +26,7 @@ import numpy as np
 from src.config import Config, load_config
 from src.detect.yolo import Detection, YoloDetector
 from src.flash import FlashState, FrameResult, VehicleResult, analyze_frame, prune
-from src.flash.color import blank_ignored, emergency_color_mask, roof_band
+from src.flash.color import blank_ignored, blank_other_vehicles, emergency_color_mask, roof_band
 from src.fps import FpsMeter
 from src.tracking import IouTracker
 
@@ -112,7 +112,7 @@ class Viewer:
             if band and self.show["m"]:
                 (sx0, sy0), (sx1, sy1) = self.s(*band[:2]), self.s(*band[2:])
                 if sx1 > sx0 and sy1 > sy0:
-                    big = cv2.resize(self.band_mask(band), (sx1 - sx0, sy1 - sy0), interpolation=cv2.INTER_NEAREST)
+                    big = cv2.resize(self.band_mask(band, v), (sx1 - sx0, sy1 - sy0), interpolation=cv2.INTER_NEAREST)
                     sub = view[sy0:sy1, sx0:sx1]
                     sub[big[: sub.shape[0], : sub.shape[1]] > 0] = CYAN
             if band and self.show["b"]:
@@ -140,11 +140,14 @@ class Viewer:
         warm = self.idx - self.warm_from < self.cfg.flash.window_s * self.fps
         cv2.putText(view, toggles + ("   warming up (flash stats need about 1 s)..." if warm else ""), (8, 40), 0, 0.42, GREY, 1)
 
-    def band_mask(self, band: tuple[int, int, int, int]) -> np.ndarray:
-        """The same lit-colour mask the analyzer uses, including ignored regions."""
+    def band_mask(self, band: tuple[int, int, int, int], v: VehicleResult) -> np.ndarray:
+        """The same lit-colour mask the analyzer uses: ignored regions and ownership applied."""
         x0, y0, x1, y1 = band
         mask = emergency_color_mask(self.frame[y0:y1, x0:x1], self.cfg.flash)
         blank_ignored(mask, band, self.frame.shape, self.cfg.flash.ignore_regions)
+        if self.cfg.flash.exclusive_ownership:
+            others = [t.box for t in self.result.all_tracks if t.track_id != v.track_id]
+            blank_other_vehicles(mask, band, v.box, others)
         return mask
 
     def lit_now(self, v: VehicleResult) -> float:
@@ -165,7 +168,7 @@ class Viewer:
         if band:
             x0, y0, x1, y1 = band
             crop = self.frame[y0:y1, x0:x1]
-            mask = self.band_mask(band)
+            mask = self.band_mask(band, v)
             ch = 90
             cw = PANEL_W - 20
             y += 10

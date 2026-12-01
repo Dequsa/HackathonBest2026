@@ -64,6 +64,11 @@ flash:
   # overlays). Keep empty for the real dashcam test; set per clip with --ignore-region.
   ignore_regions: []
 
+  # Where vehicles overlap, give lit pixels to the vehicle they're actually on: pixels
+  # above a vehicle's roof inside another's box go to that one, and pixels inside both
+  # boxes go to the nearer vehicle (box reaching lower in the frame).
+  exclusive_ownership: true
+
 output:
   fps_overlay: true
   draw_all_tracks: false

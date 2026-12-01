@@ -6,9 +6,10 @@ Real-time **active emergency vehicle detection** on dashcam video, running local
 
 ```bash
 uv sync
-uv run --extra export python scripts/export_model.py --weights yolo11n.pt   # once: YOLO -> OpenVINO INT8 in models/
 uv run python -m src.runners.dev clips/input.mp4 --out out/
 ```
+
+The YOLO11n models (OpenVINO INT8 + FP16) are in `models/`, so no PyTorch is needed. To re-export them: `uv run --extra export python scripts/export_model.py --weights yolo11n.pt`. They're derived from [Ultralytics YOLO11n](https://github.com/ultralytics/ultralytics) (AGPL-3.0). Test videos go in `clips/` (git-ignored).
 
 Outputs: `out/<name>_annotated.mp4` (with whole-pipeline FPS overlay) and `out/<name>.jsonl` (one record per frame).
 

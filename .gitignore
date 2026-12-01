@@ -15,6 +15,9 @@ clips/*
 !clips/.gitkeep
 models/*
 !models/.gitkeep
+# exported YOLO11n OpenVINO IR (small, committed so nobody needs PyTorch)
+!models/yolo11n_int8_openvino_model/
+!models/yolo11n_openvino_model/
 /out*/
 *.pt
 

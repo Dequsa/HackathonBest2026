@@ -72,7 +72,7 @@ python3 -m pip install pyyaml opencv-python-headless numpy
 
 ## 3. Run our pipeline in the container
 
-`models/` and `clips/` are git-ignored, so copy them onto the laptop first (e.g. `scp -r models clips user@laptop:~/HackathonBest2026/`), or re-export the model there with `scripts/export_model.py`.
+The YOLO models come with the repo (`models/`, INT8 + FP16). `clips/` is git-ignored, so copy test videos onto the laptop first (e.g. `scp -r clips user@laptop:~/HackathonBest2026/` or a USB stick).
 
 Set `detector.device: GPU` in `config.yaml`, then inside the container:
 

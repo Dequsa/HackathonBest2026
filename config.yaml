@@ -112,3 +112,49 @@ classifier:
     - a photo of a truck
     - a photo of a tow truck
     - a photo of a pickup truck
+
+# Optional lettering check (src/classify/ocr.py, RapidOCR PP-OCR on OpenVINO): a service word
+# read on a flashing vehicle raises p_emergency to at least `boost` (sticky per track).
+# Needs: uv sync --extra ocr   (models download on first use). Runs only on vehicles whose lights
+# are flashing and that CLIP doesn't already rate as emergency; ~170 ms per read on an i5 CPU,
+# so at most max_per_frame reads per frame and max_attempts per vehicle.
+ocr:
+  enabled: true
+  det_side_len: 640        # longest side fed to the text detector (480: faster, less detail)
+  min_box_px: 80           # vehicle boxes smaller than this are unreadable -> skipped
+  min_text_score: 0.6
+  interval_frames: 15
+  max_attempts: 3
+  max_per_frame: 1
+  try_mirrored: true       # read the flipped crop too (mirrored AMBULANCE on bonnets)
+  boost: 0.9
+  # Matched after upper-casing, removing accents/spaces and fixing 0->O 1->I 5->S, allowing
+  # 1 wrong letter (5-7 letters) or 2 (8+). Keep words >= 5 letters to avoid random hits.
+  keywords:
+    - POLICE
+    - POLICJA
+    - POLIZEI
+    - POLICIA
+    - POLIZIA
+    - POLITIE
+    - SHERIFF
+    - TROOPER
+    - HIGHWAY PATROL
+    - AMBULANCE
+    - AMBULANS
+    - AMBULANZ
+    - AMBULANCIA
+    - RETTUNGSDIENST
+    - NOTARZT
+    - PARAMEDIC
+    - POGOTOWIE
+    - RATUNKOWE
+    - RESCUE
+    - STRAZ
+    - POZARNA
+    - FIRE DEPT
+    - FIRE RESCUE
+    - FEUERWEHR
+    - POMPIERS
+    - BOMBEROS
+    - VIGILI DEL FUOCO

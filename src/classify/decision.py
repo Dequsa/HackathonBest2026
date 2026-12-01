@@ -12,10 +12,15 @@ classifier.interval_frames frames; p_emergency is smoothed per track. Per vehicl
   p unknown (None)   -> blue only, as without the classifier (box too small / not suspect yet)
 
 confidence = flash confidence x p (flash confidence alone when p is unknown).
+
+Optional OCR (ocr.enabled): flashing vehicles that CLIP does not already rate "high" are read
+every ocr.interval_frames, at most ocr.max_attempts times per vehicle and ocr.max_per_frame per
+frame; a service word found on the vehicle sets p to at least ocr.boost from then on.
 """
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 
@@ -27,6 +32,7 @@ from src.flash import FlashState, FrameResult, VehicleResult, analyze_frame, pru
 from src.flash.color import Box
 
 Classifier = Callable[[np.ndarray, list[Box]], list[float | None]]
+Reader = Callable[[np.ndarray, Box], "str | None"]
 
 TIER_COLORS = {"high": (0, 0, 255), "mid": (0, 165, 255), "low": (160, 160, 160)}
 
@@ -60,12 +66,26 @@ def decide_vehicle(
 class EmergencyDecider:
     """Drop-in replacement for analyze_frame + prune when classifier.enabled is true."""
 
-    def __init__(self, cfg: Config, fps: float, classifier: Classifier | None = None) -> None:
+    def __init__(
+        self, cfg: Config, fps: float, classifier: Classifier | None = None, reader: Reader | None = None
+    ) -> None:
         if classifier is None:
             from src.classify.clip import EmergencyClassifier
 
             classifier = EmergencyClassifier(cfg.classifier)
+        if reader is None and cfg.ocr.enabled:
+            from src.classify.ocr import TextReader
+
+            try:
+                reader = TextReader(cfg.ocr)
+            except RuntimeError as e:  # optional extra not installed: run without OCR
+                print(f"[ocr] disabled: {e}", file=sys.stderr)
         self.cfg, self.cc, self.fps, self.clf = cfg, cfg.classifier, fps, classifier
+        self.reader = reader
+        self.words: dict[int, str] = {}  # track -> service word read on it (sticky)
+        self.last_ocr: dict[int, int] = {}
+        self.ocr_tries: dict[int, int] = {}
+        self._ocr_turn = 0
         self.blue_cfg = replace(cfg.flash, use_red=False)
         self.red_cfg = replace(cfg.flash, use_red=True)
         self.blue_state = FlashState()
@@ -89,12 +109,12 @@ class EmergencyDecider:
 
         reported = []
         for v in blue.all_tracks:
-            d = decide_vehicle(self.p.get(v.track_id), v, red_by_id.get(v.track_id), self.cc)
+            d = decide_vehicle(self.p_emergency(v.track_id), v, red_by_id.get(v.track_id), self.cc)
             if d is not None:
                 reported.append(d)
 
         live = set(self.blue_state.tracks)
-        for cache in (self.p, self.last_cls):
+        for cache in (self.p, self.last_cls, self.words, self.last_ocr, self.ocr_tries):
             for tid in [t for t in cache if t not in live]:
                 del cache[tid]
         self.frame_idx += 1
@@ -115,24 +135,59 @@ class EmergencyDecider:
             if last is not None and self.frame_idx - last < self.cc.interval_frames:
                 continue
             todo.append(v)
-        if not todo:
+        if todo:
+            for v, p in zip(todo, self.clf(frame, [v.box for v in todo])):
+                self.last_cls[v.track_id] = self.frame_idx
+                if p is None:
+                    continue
+                old = self.p.get(v.track_id)
+                self.p[v.track_id] = p if old is None else self.cc.ema * p + (1 - self.cc.ema) * old
+        if self.reader is not None:
+            flashing = [
+                v for v in tracks
+                if v.active or (red_by_id.get(v.track_id) is not None and red_by_id[v.track_id].active)
+            ]
+            self._read_flashing(frame, flashing)
+
+    def _read_flashing(self, frame: np.ndarray, flashing: list[VehicleResult]) -> None:
+        """OCR flashing vehicles CLIP isn't sure about; round-robin, max_per_frame per frame."""
+        oc = self.cfg.ocr
+        due = [
+            v for v in flashing
+            if v.track_id not in self.words
+            and self.ocr_tries.get(v.track_id, 0) < oc.max_attempts
+            and tier(self.p.get(v.track_id), self.cc) != "high"
+            and self.frame_idx - self.last_ocr.get(v.track_id, -oc.interval_frames) >= oc.interval_frames
+        ]
+        if not due:
             return
-        for v, p in zip(todo, self.clf(frame, [v.box for v in todo])):
-            self.last_cls[v.track_id] = self.frame_idx
-            if p is None:
-                continue
-            old = self.p.get(v.track_id)
-            self.p[v.track_id] = p if old is None else self.cc.ema * p + (1 - self.cc.ema) * old
+        start = self._ocr_turn % len(due)
+        for v in (due[start:] + due[:start])[: oc.max_per_frame]:
+            self.last_ocr[v.track_id] = self.frame_idx
+            self.ocr_tries[v.track_id] = self.ocr_tries.get(v.track_id, 0) + 1
+            word = self.reader(frame, v.box) if self.reader is not None else None
+            if word is not None:
+                self.words[v.track_id] = word
+        self._ocr_turn += 1
+
+    def p_emergency(self, track_id: int) -> float | None:
+        """CLIP score, raised to ocr.boost once a service word was read on the vehicle."""
+        p = self.p.get(track_id)
+        if track_id in self.words:
+            return max(p if p is not None else 0.0, self.cfg.ocr.boost)
+        return p
 
     def draw(self, frame: np.ndarray) -> None:
-        """Write p_emergency under each classified vehicle (colour = decision tier)."""
+        """Write p_emergency (and any word read) under each classified vehicle; colour = tier."""
         if not self.cc.show_scores:
             return
         for v in self._last_tracks:
-            p = self.p.get(v.track_id)
+            p = self.p_emergency(v.track_id)
             t = tier(p, self.cc)
             if t is None:
                 continue
+            word = self.words.get(v.track_id)
+            label = f"p_emerg {p:.2f}" + (f" '{word}'" if word else "")
             x0, _, _, y1 = v.box
             y = min(frame.shape[0] - 5, y1 + 18)
-            cv2.putText(frame, f"p_emerg {p:.2f}", (x0, y), cv2.FONT_HERSHEY_SIMPLEX, 0.55, TIER_COLORS[t], 2)
+            cv2.putText(frame, label, (x0, y), cv2.FONT_HERSHEY_SIMPLEX, 0.55, TIER_COLORS[t], 2)

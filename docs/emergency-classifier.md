@@ -42,6 +42,22 @@ vehicle (red = high, orange = mid, grey = low). DL Streamer runner: not wired ye
 | CLIP crops classified | - | 58 (every 10 frames per suspect track) |
 | Extra cost per frame (i5 CPU) | - | ~12 ms (CLIP ~8 ms avg + second flash pass ~4 ms) |
 
+### OCR of vehicle lettering (`src/classify/ocr.py`, `ocr:` in config)
+
+RapidOCR (PP-OCR det + rec, ONNX) on OpenVINO, installed with `uv sync --extra ocr`. Runs only on
+vehicles whose lights are flashing and that CLIP does not already rate "high", every 15 frames, at
+most 3 reads per vehicle and 1 per frame; also reads the mirrored crop (AMBULANCE on bonnets).
+A keyword match (multi-language list, accent-free, 1-2 OCR slips allowed) raises `p_emergency` to
+at least 0.9 for that track. No match changes nothing.
+
+| Check | Result |
+|---|---|
+| Rendered "POLICJA", mirrored "AMBULANCE" | read correctly |
+| Read time per crop (i5 CPU, 640 px detector side) | ~20-50 ms for a single word, ~130-170 ms for a busy bus side |
+| Synthetic bus with big "POLICJA" lettering | CLIP alone already gives `p_emergency` 0.71-0.92, OCR not needed |
+| Ordinary bus, blue bar flashing | 3 reads total, no word, still no alert; ~6 ms/frame averaged over the clip |
+| Real dashcam lettering (small, blurred, night) | **not tested yet** |
+
 Cost levers if needed: longer `interval_frames` once a track's tier is stable, stricter
 `suspect_swing_frac`, CLIP on NPU/GPU, `red_for_emergency: false`.
 

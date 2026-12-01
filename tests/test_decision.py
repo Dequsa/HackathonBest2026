@@ -42,12 +42,48 @@ class FakeClassifier:
         return [self.p] * len(boxes)
 
 
-def run(frames: list[np.ndarray], p: float | None, **cc: object) -> tuple[list, FakeClassifier]:
+class FakeReader:
+    def __init__(self, word: str | None) -> None:
+        self.word, self.calls = word, 0
+
+    def __call__(self, frame: np.ndarray, box: tuple) -> str | None:
+        self.calls += 1
+        return self.word
+
+
+def run(frames: list[np.ndarray], p: float | None, reader: FakeReader | None = None,
+        **cc: object) -> tuple[list, FakeClassifier]:
     cfg = Config()
-    cfg = replace(cfg, classifier=replace(cfg.classifier, enabled=True, **cc))
+    cfg = replace(cfg, classifier=replace(cfg.classifier, enabled=True, **cc),
+                  ocr=replace(cfg.ocr, enabled=reader is not None))
     clf = FakeClassifier(p)
-    d = EmergencyDecider(cfg, FPS, classifier=clf)
+    d = EmergencyDecider(cfg, FPS, classifier=clf, reader=reader)
     return [d.step(f, [CAR], [1]) for f in frames], clf
+
+
+def test_ocr_word_rescues_vehicle_clip_rated_low() -> None:
+    reader = FakeReader("POLICE")
+    res, _ = run(blink(BLUE), p=0.05, reader=reader)
+    assert res[-1].emergency_active
+    assert reader.calls == 1  # sticky once found
+
+
+def test_ocr_word_enables_red_lights() -> None:
+    res, _ = run(blink(RED), p=None, reader=FakeReader("AMBULANCE"))
+    assert res[-1].emergency_active
+
+
+def test_ocr_without_word_changes_nothing() -> None:
+    reader = FakeReader(None)
+    res, _ = run(blink(BLUE, seconds=3), p=0.05, reader=reader)
+    assert not any(r.emergency_active for r in res)
+    assert 1 <= reader.calls <= Config().ocr.max_attempts  # gives up after max_attempts reads
+
+
+def test_ocr_skipped_when_clip_already_sure() -> None:
+    reader = FakeReader("POLICE")
+    run(blink(BLUE), p=0.9, reader=reader)
+    assert reader.calls == 0
 
 
 def test_emergency_vehicle_blue_flashing_alerts() -> None:

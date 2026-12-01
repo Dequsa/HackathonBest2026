@@ -61,8 +61,18 @@ def test_fusion_is_soft() -> None:
     assert fuse_confidence(0.6, one_miss, LB) == 0.6
     two_miss = merge_hint(one_miss, LightbarHint(None, 0.0, 5, misses=1))
     assert two_miss.checks == 2 and two_miss.misses == 2
-    assert fuse_confidence(0.6, two_miss, LB) == pytest.approx(0.6 - LB.no_lightbar_penalty)
-    assert fuse_confidence(0.1, two_miss, LB) == 0.0
+    penal = replace(LB, no_lightbar_penalty=0.3)  # optional knob, off by default
+    assert fuse_confidence(0.6, two_miss, penal) == pytest.approx(0.3)
+    assert fuse_confidence(0.1, two_miss, penal) == 0.0
+
+
+def test_model_never_lowers_flash_confidence_by_default() -> None:
+    """Assist only: neither an unsure lightbar nor repeated misses lower the flash verdict."""
+    assert LightbarConfig().no_lightbar_penalty == 0.0
+    weak = LightbarHint((0.2, 0.1, 0.8, 0.2), 0.2, 0)
+    assert fuse_confidence(0.9, weak, LB) == pytest.approx(0.9)
+    two_miss = merge_hint(LightbarHint(None, 0.0, 0, checks=1, misses=1), LightbarHint(None, 0.0, 5, misses=1))
+    assert fuse_confidence(0.6, two_miss, LB) == pytest.approx(0.6)
 
 
 # --- analyzer integration ---------------------------------------------------------------------

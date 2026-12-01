@@ -85,8 +85,8 @@ class LightbarConfig:
     # Evidence fusion with the temporal flash decision
     fast_min_score: float = 0.6    # lightbar this sure -> fewer flash cycles needed
     fast_min_cycles: int = 1
-    fusion_weight: float = 0.3     # confidence = (1-w)*flash + w*lightbar score
-    no_lightbar_penalty: float = 0.3  # subtracted when the model repeatedly sees no lightbar
+    fusion_weight: float = 0.3     # confidence = max(flash, (1-w)*flash + w*lightbar score)
+    no_lightbar_penalty: float = 0.0  # subtracted when the model repeatedly sees no lightbar (0 = assist only)
     min_checks_for_penalty: int = 2
 
 

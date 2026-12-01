@@ -77,8 +77,10 @@ lightbar:
 
   fast_min_score: 0.6         # confident lightbar -> alert after fast_min_cycles
   fast_min_cycles: 1
-  fusion_weight: 0.3
-  no_lightbar_penalty: 0.3
+  # The model only assists the flash heuristic: a found lightbar can raise the confidence,
+  # a missed or unsure one never lowers it (the model is weak at night / on unseen vehicles).
+  fusion_weight: 0.3          # confidence = max(flash, (1-w)*flash + w*lightbar score)
+  no_lightbar_penalty: 0.0    # > 0 would let repeated "no lightbar" lower a flashing vehicle
   min_checks_for_penalty: 2
 
 output:

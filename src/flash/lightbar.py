@@ -86,12 +86,13 @@ def required_cycles(hint: LightbarHint | None, default: int, cfg: LightbarConfig
 
 
 def fuse_confidence(flash_conf: float, hint: LightbarHint | None, cfg: LightbarConfig) -> float:
-    """Blend flash confidence with the model. Soft only: the model never vetoes on its own."""
+    """Blend flash confidence with the model. The model assists the flash heuristic: a found
+    lightbar can only raise the confidence; a miss lowers it only if no_lightbar_penalty > 0."""
     if hint is None:
         return flash_conf
     if hint.rel_box is not None:
-        conf = (1.0 - cfg.fusion_weight) * flash_conf + cfg.fusion_weight * hint.score
-    elif hint.misses >= cfg.min_checks_for_penalty:
+        conf = max(flash_conf, (1.0 - cfg.fusion_weight) * flash_conf + cfg.fusion_weight * hint.score)
+    elif cfg.no_lightbar_penalty > 0 and hint.misses >= cfg.min_checks_for_penalty:
         conf = flash_conf - cfg.no_lightbar_penalty
     else:
         conf = flash_conf

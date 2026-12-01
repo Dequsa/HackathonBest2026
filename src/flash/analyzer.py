@@ -192,6 +192,7 @@ def analyze_frame(
     fps: float,
     cfg: FlashConfig,
     siren: bool = False,
+    skip_ids: frozenset[int] | set[int] = frozenset(),
 ) -> FrameResult:
     """`siren`: a siren is heard on the audio track right now. It lowers the bar for
     vehicles that already flash (fewer cycles, red allowed, confidence bonus) but never
@@ -207,6 +208,8 @@ def analyze_frame(
     results: list[VehicleResult] = []
     pending: list[list] = []  # per vehicle, decided first so reflections can be compared across vehicles
     for box, tid in zip(boxes, track_ids):
+        if tid in skip_ids:  # not analysed this frame (their boxes still count for ownership)
+            continue
         band = roof_band(box, frame.shape, cfg)
         if band is None:
             continue

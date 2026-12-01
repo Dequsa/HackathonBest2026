@@ -192,6 +192,8 @@ classifier:
   spill_hold_s: 1.0          # the source blinks: stay marked this long
   spill_exempt_p: 0.8        # CLIP sure (p >= this): skip, its own lights stick out of partial boxes (montreal fire truck)
   interval_frames: 10      # re-classify a suspect track every N frames
+  async_clip: false        # CLIP without waiting: OFF, results came frames late (catford 86->66 %, fdny 66->57 % coverage)
+  red_skip_low: false      # skip red pass for 'low' vehicles: OFF, lost red history when CLIP changed its mind (fdny 66->28 %)
   ema: 0.5                 # weight of the newest p in the per-track running average
   suspect_swing_frac: 0.5  # classify once light swing >= this * flash.min_swing
   show_scores: true        # draw p_emergency next to classified vehicles
@@ -240,7 +242,8 @@ classifier:
 dls:                       # DL Streamer runner (src/runners/dls.py, Docker: ./run.sh)
   tracker: kalman          # kalman: our Kalman tracker inside gvapython | gvatrack: DL Streamer's tracker
   gvatrack_type: short-term-imageless
-  convert: auto            # auto | vapostproc (iGPU) | videoconvert (CPU): frames -> BGRx for gvapython
+  convert: videoconvert    # videoconvert | vapostproc (iGPU) | auto: frames -> BGRx for gvapython.
+                           # vapostproc hung or lost the callback's drawing on the Intel laptop (Cyprian)
   encoder: auto            # auto (vah264enc > openh264enc > avenc_mpeg4) | one of those names
   bitrate_kbps: 8000       # software encoders only
   pre_process_backend: ""  # gvadetect pre-process-backend ("" = default; va-surface-sharing on iGPU)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -163,6 +163,8 @@ class ClassifierConfig:
     spill_exempt_p: float = 1.01       # vehicles with p >= this skip the spill check
     min_reads_high: int = 1           # CLIP reads before a track may count as 'high' (1 = off; one-off spikes)
     interval_frames: int = 10  # re-classify a suspect track every N frames
+    async_clip: bool = False  # run CLIP without waiting; results used from the next frame on
+    red_skip_low: bool = False  # skip the red pass for vehicles CLIP already rated 'low'
     ema: float = 0.5  # weight of the newest p in the per-track running average
     suspect_swing_frac: float = 0.5  # classify a track once its light swing >= this * flash.min_swing
     show_scores: bool = True  # draw p_emergency next to classified vehicles
@@ -233,3 +235,12 @@ def load_config(path: str | Path = "config.yaml") -> Config:
         classifier=_build(ClassifierConfig, raw.get("classifier")),
         dls=_build(DlsConfig, raw.get("dls")),
     )
+
+
+def with_overrides(cfg: Config, overrides: dict[str, Any]) -> Config:
+    """{"section.key": value} on top of a config, e.g. {"classifier.device": "NPU"} from the DL
+    Streamer runner's --clip-device (src/runners/dls.py), also applied inside the callback."""
+    for key, value in overrides.items():
+        section, name = key.split(".", 1)
+        cfg = replace(cfg, **{section: replace(getattr(cfg, section), **{name: value})})
+    return cfg

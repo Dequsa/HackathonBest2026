@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -38,11 +39,49 @@ import tempfile
 from pathlib import Path
 
 from src.audio.decode import probe_audio
-from src.config import Config, load_config
+from src.config import Config, load_config, with_overrides
 
 CALLBACK = Path(__file__).with_name("gva_callback.py")
 AUDIO_CALLBACK = Path(__file__).with_name("gva_audio_callback.py")
 ENCODERS = ("vah264enc", "openh264enc", "avenc_mpeg4")
+
+# --devices presets: (decode, YOLO, CLIP, YAMNet, encoder); None = keep config.yaml's value.
+# "auto" picks split / gpu / config from the devices the machine (or container) has.
+PRESETS: dict[str, tuple[str | None, ...]] = {
+    "split": ("va", "GPU", "NPU", "CPU", "vah264enc"),
+    "gpu": ("va", "GPU", "GPU", "CPU", "vah264enc"),
+    "cpu": ("cpu", "CPU", "CPU", "CPU", "sw"),
+    "config": (None, None, None, None, None),
+}
+SW_ENCODER = "openh264enc"  # software H.264 encoder shipped with the DL Streamer image
+# --decode cpu: GStreamer env that ranks the VA decoders below the software one in decodebin3
+CPU_DECODE_ENV = {"GST_PLUGIN_FEATURE_RANK": "vah264dec:NONE,vaapih264dec:NONE,vah265dec:NONE"}
+
+
+def auto_preset() -> str:
+    has_gpu, has_npu = Path("/dev/dri/renderD128").exists(), Path("/dev/accel/accel0").exists()
+    return "split" if has_gpu and has_npu else ("gpu" if has_gpu else "config")
+
+
+def device_overrides(preset: str = "config", decode: str | None = None, detect: str | None = None,
+                     clip: str | None = None, siren: str | None = None, encoder: str | None = None,
+                     nireq: int = 0, preproc: str = "", tracker: str | None = None
+                     ) -> tuple[dict[str, object], str]:
+    """Config overrides ({"section.key": value}) for a device preset plus per-stage flags, and the
+    decode mode (auto | va | cpu). The same dict goes to the gvapython callback, so CLIP and the
+    siren model inside it run where the flags say."""
+    p_decode, p_det, p_clip, p_siren, p_enc = PRESETS[auto_preset() if preset == "auto" else preset]
+    enc = encoder or p_enc
+    values = {
+        "detector.device": detect or p_det,
+        "classifier.device": clip or p_clip,
+        "siren.device": siren or p_siren,
+        "dls.encoder": SW_ENCODER if enc == "sw" else enc,
+        "dls.nireq": nireq or None,
+        "dls.pre_process_backend": preproc or None,
+        "dls.tracker": {"ours": "kalman"}.get(tracker or "", tracker),
+    }
+    return {k: v for k, v in values.items() if v is not None}, decode or p_decode or "auto"
 
 
 def has_element(name: str) -> bool:
@@ -129,9 +168,13 @@ def _chain(stages: list[list[str]]) -> list[str]:
 
 
 def pipeline_argv(cfg: Config, encoder: str, video: Path, out_video: Path, kwarg: dict,
-                  audio: list[list[str]] | None = None) -> list[str]:
+                  audio: list[list[str]] | None = None, queues: bool = True,
+                  watermark: bool = False) -> list[str]:
     """gst-launch-1.0 arguments: elements and their properties, "!" between elements, one
-    branch per decodebin3 output (video always, audio when given)."""
+    branch per decodebin3 output (video always, audio when given).
+    queues: a queue (own thread) between decode, detection, the Python callback and encoding,
+    so the iGPU decodes / detects the next frames while the CPU runs the callback.
+    watermark: also draw every gvadetect box (gvawatermark, debug)."""
     d, dls = cfg.detector, cfg.dls
     detect = ["gvadetect", f"model={Path(d.model_xml).resolve()}", f"device={d.device}",
               f"inference-interval={d.inference_interval}", f"threshold={d.conf_threshold}",
@@ -148,11 +191,15 @@ def pipeline_argv(cfg: Config, encoder: str, video: Path, out_video: Path, kwarg
         ["gvapython", f"module={CALLBACK}", "class=EmergencyCallback",
          f"kwarg={gst_quote(json.dumps(kwarg))}"],
         ["gvafpscounter"],
+        *([["gvawatermark"]] if watermark else []),
         ["queue"],
         ["videoconvert"],
     ]
     stages += [shlex.split(part) for part in encoder_chain(encoder, dls.bitrate_kbps).split(" ! ")]
-    stages += [["mp4mux"], ["filesink", f"location={gst_quote(str(out_video))}"]]
+    # fragmented MP4: the video stays playable if the run is interrupted
+    stages += [["mp4mux", "fragment-duration=1000"], ["filesink", f"location={gst_quote(str(out_video))}"]]
+    if not queues:
+        stages = [s for s in stages if s != ["queue"]]
 
     argv = ["gst-launch-1.0", "-e", "filesrc", f"location={gst_quote(str(video))}", "!", "decodebin3", "name=dec"]
     argv += ["dec.video_0", "!"] + _chain(stages)
@@ -184,8 +231,13 @@ def summarize(jsonl: Path, fps: float) -> str:
     return f"frames={frames} alert_frames={alerts} first_alert_frame={first}{ttal}"
 
 
-def run(video: Path, out_dir: Path, config: Path, print_only: bool = False, validate: bool = True) -> int:
-    cfg = load_config(config)
+def run(video: Path, out_dir: Path, config: Path, print_only: bool = False, validate: bool = True,
+        overrides: dict | None = None, decode: str = "auto", queues: bool = True,
+        watermark: bool = False) -> int:
+    """overrides: {"section.key": value} on top of config.yaml (device flags, see device_overrides);
+    passed to the callback too. decode: auto / va (decodebin3 picks VA-API when present) or cpu."""
+    overrides = overrides or {}
+    cfg = with_overrides(load_config(config), overrides)
     if not video.is_file():
         print(f"Cannot open {video}", file=sys.stderr)
         return 1
@@ -206,16 +258,19 @@ def run(video: Path, out_dir: Path, config: Path, print_only: bool = False, vali
         audio = audio_branch(cfg, proc, config)
         siren_note = f"siren: live audio branch (gvaaudiodetect YAMNet on {cfg.siren.device}, every {cfg.siren.hop_s} s)"
     kwarg = {"config": str(config), "jsonl": str(out_json), "fps": fps,
-             "validate": validate, "live_audio": audio is not None}
+             "validate": validate, "live_audio": audio is not None, "overrides": overrides}
     encoder = pick_encoder(cfg)
-    argv = pipeline_argv(cfg, encoder, video, out_video, kwarg, audio)
+    argv = pipeline_argv(cfg, encoder, video, out_video, kwarg, audio, queues, watermark)
+    env = {**os.environ, **CPU_DECODE_ENV} if decode == "cpu" else None
     if print_only:
-        print(shlex.join(argv))
+        prefix = " ".join(f"{k}={v}" for k, v in CPU_DECODE_ENV.items()) + " " if env else ""
+        print(prefix + shlex.join(argv))
         return 0
 
-    print(f"dls: detector {cfg.detector.device}, tracker {cfg.dls.tracker}, encoder {encoder}\n{siren_note}",
+    print(f"devices: decode={decode} yolo={cfg.detector.device} clip={cfg.classifier.device} "
+          f"siren={cfg.siren.device} encode={encoder}, tracker {cfg.dls.tracker}\n{siren_note}",
           file=sys.stderr, flush=True)
-    rc = subprocess.call(argv)
+    rc = subprocess.call(argv, env=env)
     if rc != 0:
         print(f"gst-launch-1.0 exited with code {rc}", file=sys.stderr)
         return rc
@@ -231,8 +286,25 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--config", type=Path, default=Path("config.yaml"))
     p.add_argument("--no-validate", action="store_true", help="skip per-frame schema validation")
     p.add_argument("--print", action="store_true", help="print the gst-launch command and exit")
+    # Work split across the Intel laptop's devices (setup_intel.sh / run_on_intel.sh pass these)
+    p.add_argument("--devices", choices=("auto", *PRESETS), default="auto",
+                   help="split = YOLO iGPU, CLIP NPU, siren CPU; gpu; cpu; config = config.yaml as is; "
+                        "auto (default) = split / gpu / config by the devices present")
+    p.add_argument("--decode", choices=("auto", "va", "cpu"), help="H.264 decoding: va = iGPU, cpu = software")
+    p.add_argument("--detect-device", "--device", dest="detect_device", help="YOLO (gvadetect): GPU / NPU / CPU / AUTO")
+    p.add_argument("--clip-device", help="CLIP classifier (in the callback): NPU / GPU / CPU")
+    p.add_argument("--siren-device", help="YAMNet siren model: CPU / GPU / NPU")
+    p.add_argument("--encoder", help="vah264enc (iGPU), sw (openh264enc) or any GStreamer H.264 encoder")
+    p.add_argument("--nireq", type=int, default=0, help="parallel inference requests in gvadetect (0 = config)")
+    p.add_argument("--preproc", default="", help="gvadetect pre-process-backend, e.g. va / va-surface-sharing / opencv")
+    p.add_argument("--tracker", choices=("ours", "kalman", "gvatrack"), help="ours/kalman = our Kalman tracker, gvatrack = Intel's")
+    p.add_argument("--watermark", action="store_true", help="also draw every detection (gvawatermark)")
+    p.add_argument("--no-queue", action="store_true", help="no queues between stages (one thread; to compare FPS)")
     a = p.parse_args(argv)
-    return run(a.video, a.out, a.config, a.print, not a.no_validate)
+    overrides, decode = device_overrides(a.devices, a.decode, a.detect_device, a.clip_device, a.siren_device,
+                                         a.encoder, a.nireq, a.preproc, a.tracker)
+    return run(a.video, a.out, a.config, a.print, not a.no_validate, overrides, decode,
+               not a.no_queue, a.watermark)
 
 
 if __name__ == "__main__":

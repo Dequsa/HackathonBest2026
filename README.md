@@ -71,9 +71,25 @@ uv run python scripts/eval_clips.py --tag try --set flash.max_hz=12 --compare ba
 
 YOLO boxes are cached in `out/cache/`, so later runs take a few minutes.
 
-## Intel box (Ubuntu + DL Streamer)
+## Intel box (Ubuntu + DL Streamer, Docker)
 
-Use `./run.sh` as above; Docker setup and device checks are in [docs/intel-setup.md](docs/intel-setup.md).
+Two commands. `setup_intel.sh` checks the laptop (Docker, iGPU / NPU drivers and access,
+models, clips), builds the image, compiles YOLO / CLIP / YAMNet on GPU / NPU / CPU, does a test run
+on one clip and saves the device split that works to `.intel_devices`. `run_on_intel.sh` then
+runs every clip in `clips/`, prints a summary and plays each annotated video:
+
+```bash
+./setup_intel.sh                        # check + fix (asks before sudo); --yes: no questions
+./run_on_intel.sh                       # all clips with the saved split (default: iGPU / NPU / CPU)
+./run_on_intel.sh --devices cpu         # presets: split | gpu | cpu | config (= config.yaml)
+./run_on_intel.sh --clip-device GPU clips/pos_uk*.mp4   # override one stage, chosen clips
+./run_on_intel.sh --play end            # play after all clips; --play none: no playback
+./run.sh clips/input.mp4 --print        # one clip; --print shows the gst-launch pipeline
+```
+
+Per-stage flags of `src/runners/dls.py` (all pass through both scripts): `--decode va|cpu|auto`,
+`--detect-device`, `--clip-device`, `--siren-device`, `--encoder vah264enc|sw`, `--nireq`, `--preproc`.
+Flash logic, tracker and JSON always run on the CPU in the gvapython callback.
 
 ## Layout
 

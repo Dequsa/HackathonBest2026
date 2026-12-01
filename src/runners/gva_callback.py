@@ -9,6 +9,7 @@ shared src.pipeline.EmergencyPipeline, the same one the dev runner uses.
 from __future__ import annotations
 
 import sys
+import time
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -19,12 +20,13 @@ if "__file__" in globals():
 
 import cv2  # noqa: E402
 
-from src.config import load_config  # noqa: E402
+from src.config import load_config, with_overrides  # noqa: E402
 from src.fps import FpsMeter  # noqa: E402
 from src.output import JsonlWriter, build_record, validate_record  # noqa: E402
 from src.pipeline import EmergencyPipeline  # noqa: E402
 
 VEHICLE_LABELS = {"car", "bus", "truck"}
+TIMING_EVERY = 150  # frames between callback timing lines
 
 
 def _write_flags():
@@ -41,10 +43,12 @@ def _write_flags():
 
 class EmergencyCallback:
     def __init__(self, config: str = "config.yaml", jsonl: str = "out/out.jsonl", fps: float = 30.0,
-                 video: str | None = None, validate: bool = True, live_audio: bool = False) -> None:
+                 video: str | None = None, validate: bool = True, live_audio: bool = False,
+                 overrides: dict | None = None) -> None:
         """live_audio: the pipeline has the gvaaudiodetect branch; read the siren from it.
-        Otherwise the siren comes from decoding `video` with ffmpeg (or is off)."""
-        self.cfg = load_config(config)
+        Otherwise the siren comes from decoding `video` with ffmpeg (or is off).
+        overrides: {"section.key": value} from the runner's device flags (e.g. classifier.device)."""
+        self.cfg = with_overrides(load_config(config), overrides or {})
         self.fps = float(fps)
         self.video = video
         self.live_audio = live_audio
@@ -58,6 +62,7 @@ class EmergencyCallback:
         self.size = (0, 0)
         self.siren_heard = False
         self.map_flags = _write_flags()
+        self._busy_s, self._n = 0.0, 0  # callback CPU time, frames (printed every TIMING_EVERY)
 
     def _start(self, width: int, height: int) -> EmergencyPipeline:
         self.size = (width, height)
@@ -71,6 +76,7 @@ class EmergencyCallback:
         return pipe
 
     def process_frame(self, frame) -> bool:  # frame: gstgva.VideoFrame
+        t0 = time.perf_counter()
         boxes, ids = [], []
         for roi in frame.regions():
             if roi.label() not in VEHICLE_LABELS:
@@ -105,7 +111,20 @@ class EmergencyCallback:
 
         # In a streaming pipeline, steady-state callback rate == end-to-end throughput.
         self.pipeline_fps = self.meter.tick()
+        self._timing(time.perf_counter() - t0)
         return True
+
+    def _timing(self, seconds: float) -> None:
+        """Callback CPU time per frame, printed every TIMING_EVERY frames. If it is close to
+        1000 / pipeline FPS, the Python callback is the bottleneck, not the iGPU / NPU.
+        run_on_intel.sh / setup_intel.sh read the 'pipeline N FPS' figure from this line."""
+        self._busy_s += seconds
+        self._n += 1
+        if self._n % TIMING_EVERY == 0:
+            print(f"[callback] frames {self._n - TIMING_EVERY + 1}-{self._n}: "
+                  f"{self._busy_s * 1000 / TIMING_EVERY:.1f} ms/frame in the callback, "
+                  f"pipeline {self.pipeline_fps or 0:.1f} FPS", file=sys.stderr, flush=True)
+            self._busy_s = 0.0
 
     def _pixels(self, stack: ExitStack, frame):
         """Map the frame READ|WRITE so the overlay reaches the encoder. frame.data() maps READ by

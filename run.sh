@@ -22,8 +22,8 @@ if [[ $# -lt 1 || "$1" == -* ]]; then sed -n '2,13p' "$0"; exit 1; fi
 
 video="$1"; shift
 [[ -f "$video" ]] || { echo "No such file: $video" >&2; exit 1; }
-video_dir="$(cd "$(dirname "$video")" && pwd)"
-video_name="$(basename "$video")"
+video_abs="$(cd "$(dirname "$video")" && pwd)/$(basename "$video")"
+stem="$(basename "${video%.*}")"
 
 out="out"
 args=()
@@ -38,8 +38,10 @@ out_dir="$(cd "$out" && pwd)"
 
 docker image inspect "$IMAGE" >/dev/null 2>&1 || build
 
+# The clip goes in as /input/clip.mp4 and the outputs are renamed back afterwards: names with
+# spaces or "!" ("FASTEST AMBULANCE EVER!.mp4") break the gst-launch pipeline string.
 opts=(--rm --platform linux/amd64
-      -v "$video_dir:/input:ro" -v "$out_dir:/output"
+      -v "$video_abs:/input/clip.mp4:ro" -v "$out_dir:/output"
       -v "$REPO/config.yaml:/app/config.yaml:ro" -v "$REPO/src:/app/src:ro")
 if [[ "$(uname -s)" == "Linux" ]]; then
   opts+=(--user "$(id -u):$(id -g)")
@@ -50,5 +52,12 @@ if [[ "$(uname -s)" == "Linux" ]]; then
   done
 fi
 
-docker run "${opts[@]}" "$IMAGE" "/input/$video_name" --out /output ${args[@]+"${args[@]}"}
-echo "outputs in: $out_dir  (/output inside the container)"
+rm -f "$out_dir/clip_annotated.mp4" "$out_dir/clip.jsonl"
+rc=0
+docker run "${opts[@]}" "$IMAGE" /input/clip.mp4 --out /output ${args[@]+"${args[@]}"} || rc=$?
+for f in clip_annotated.mp4:"${stem}_annotated.mp4" clip.jsonl:"${stem}.jsonl"; do
+  src="$out_dir/${f%%:*}"; dst="$out_dir/${f#*:}"
+  [[ -e "$src" ]] && mv -f "$src" "$dst"
+done
+echo "outputs in: $out_dir/${stem}_annotated.mp4, ${stem}.jsonl"
+exit $rc

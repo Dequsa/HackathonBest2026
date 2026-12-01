@@ -87,6 +87,7 @@ class EmergencyDecider:
         self.reads: dict[int, int] = {}  # CLIP reads per track
         self.last_cls: dict[int, int] = {}
         self.frame_idx = 0
+        self._job: tuple[list[int], list] | None = None  # CLIP run in flight (classifier.async_clip)
         self.spill_frame: dict[int, int] = {}  # track -> last frame its light looked like spill
         self._last_tracks: list[VehicleResult] = []
 
@@ -98,7 +99,10 @@ class EmergencyDecider:
         prune(self.blue_state, max_missed)
         red_by_id: dict[int, VehicleResult] = {}
         if self.red_state is not None:
-            red = analyze_frame(frame, boxes, track_ids, self.red_state, self.fps, self.red_cfg, siren=siren)
+            # Red only matters for vehicles CLIP may rate 'high': skip the ones already rated low
+            skip = {t for t in track_ids if tier(self.p.get(t), self.cc) == "low"} if self.cc.red_skip_low else set()
+            red = analyze_frame(frame, boxes, track_ids, self.red_state, self.fps, self.red_cfg, siren=siren,
+                                skip_ids=skip)
             prune(self.red_state, max_missed)
             red_by_id = {v.track_id: v for v in red.all_tracks}
 
@@ -322,14 +326,30 @@ class EmergencyDecider:
             if last is not None and self.frame_idx - last < self.cc.interval_frames:
                 continue
             todo.append(v)
-        if todo:
-            for v, p in zip(todo, self.clf(frame, [v.box for v in todo])):
-                self.last_cls[v.track_id] = self.frame_idx
-                if p is None:
-                    continue
-                old = self.p.get(v.track_id)
-                self.p[v.track_id] = p if old is None else self.cc.ema * p + (1 - self.cc.ema) * old
-                self.reads[v.track_id] = self.reads.get(v.track_id, 0) + 1
+        use_async = self.cc.async_clip and hasattr(self.clf, "submit")
+        if use_async and self._job is not None:
+            # Results of the CLIP run started on an earlier frame (NPU/GPU worked meanwhile)
+            tids, job = self._job
+            if not self.clf.ready(job):
+                return  # still running: don't queue more, look again next frame
+            self._job = None
+            self._store(tids, self.clf.collect(job))
+        if not todo:
+            return
+        for v in todo:
+            self.last_cls[v.track_id] = self.frame_idx
+        if use_async:
+            self._job = ([v.track_id for v in todo], self.clf.submit(frame, [v.box for v in todo]))
+        else:
+            self._store([v.track_id for v in todo], self.clf(frame, [v.box for v in todo]))
+
+    def _store(self, tids: list[int], ps: list[float | None]) -> None:
+        for tid, p in zip(tids, ps):
+            if p is None:
+                continue
+            old = self.p.get(tid)
+            self.p[tid] = p if old is None else self.cc.ema * p + (1 - self.cc.ema) * old
+            self.reads[tid] = self.reads.get(tid, 0) + 1
 
     def p_emergency(self, track_id: int) -> float | None:
         """Smoothed CLIP score of the track, or None if not classified yet."""

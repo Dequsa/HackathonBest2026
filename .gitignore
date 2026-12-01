@@ -15,7 +15,7 @@ clips/*
 !clips/.gitkeep
 models/*
 !models/.gitkeep
-out/
+/out*/
 *.pt
 
 # OS / editor

@@ -25,8 +25,12 @@ class TrackHistory:
     left: deque[float]
     right: deque[float]
     rois: deque[np.ndarray]
-    last_lightbar: Box | None = None
     last_frame: int = 0
+    # Lightbar kept in ROI coordinates so it follows the vehicle as its box moves.
+    lightbar_roi: Box | None = None
+    lightbar_frame: int = 0
+    flash_frame: int | None = None  # last frame with a flashing verdict
+    flash_conf: float = 0.0
 
 
 @dataclass
@@ -42,6 +46,7 @@ class VehicleResult:
     confidence: float
     lightbar_box: Box | None
     verdict: FlashVerdict
+    active: bool = False  # flashing now, or within alert_hold_s of the last flash
 
 
 @dataclass(frozen=True)
@@ -73,6 +78,9 @@ def analyze_frame(
     fps: float,
     cfg: FlashConfig,
 ) -> FrameResult:
+    idx = state.frame_idx
+    alert_hold = int(round(cfg.alert_hold_s * fps))
+    lightbar_hold = int(round(cfg.lightbar_hold_s * fps))
     results: list[VehicleResult] = []
     for box, tid in zip(boxes, track_ids):
         band = roof_band(box, frame.shape, cfg)
@@ -80,7 +88,7 @@ def analyze_frame(
             continue
         hist = state.tracks.get(tid) or _new_history(fps, cfg)
         state.tracks[tid] = hist
-        hist.last_frame = state.frame_idx
+        hist.last_frame = idx
 
         roi = extract_roi(frame, band, cfg)
         color = emergency_color_mask(roi, cfg)
@@ -96,15 +104,24 @@ def analyze_frame(
             lb_mask = cv2.bitwise_and(color, moving)
             lb = blobs_bbox(lb_mask, cfg.min_blob_area)
             if lb is not None:
-                hist.last_lightbar = roi_to_frame(lb, band, cfg.roi_size)
+                hist.lightbar_roi, hist.lightbar_frame = lb, idx
         hist.rois.append(roi)
 
         verdict = decide(hist.scores, hist.left, hist.right, fps, cfg)
-        results.append(VehicleResult(tid, tuple(box), verdict.confidence, hist.last_lightbar, verdict))
+        if verdict.flashing:
+            hist.flash_frame, hist.flash_conf = idx, verdict.confidence
+        active = hist.flash_frame is not None and idx - hist.flash_frame <= alert_hold
+        confidence = verdict.confidence if verdict.flashing else (hist.flash_conf if active else 0.0)
+
+        lightbar = None
+        if hist.lightbar_roi is not None and idx - hist.lightbar_frame <= lightbar_hold:
+            lightbar = roi_to_frame(hist.lightbar_roi, band, cfg.roi_size)  # mapped onto the current box
+
+        results.append(VehicleResult(tid, tuple(box), confidence, lightbar, verdict, active))
 
     state.frame_idx += 1
-    flashing = [r for r in results if r.verdict.flashing]
-    return FrameResult(bool(flashing), flashing, results)
+    reported = [r for r in results if r.active]
+    return FrameResult(bool(reported), reported, results)
 
 
 def prune(state: FlashState, max_missed_frames: int) -> None:

@@ -11,7 +11,8 @@ detector:
 
 tracker:
   iou_match: 0.3
-  max_missed_frames: 15
+  max_missed_frames: 15    # forget a track after this many frames without a detection
+  coast_frames: 6          # keep reporting a missed track at its last box for this many frames
 
 flash:
   # Roof band: top fraction of the vehicle box, optionally extended above it
@@ -50,6 +51,10 @@ flash:
   hazard_sync_corr: 0.7    # left/right correlation at or above -> looks like hazards
   hazard_sync_penalty: 0.3
   min_confidence: 0.5
+
+  # Stability (output only; doesn't delay the first alert)
+  alert_hold_s: 1.0        # keep a vehicle flagged this long after its last flashing verdict
+  lightbar_hold_s: 0.5     # keep showing the lightbar box this long after the lights were last seen
 
 output:
   fps_overlay: true

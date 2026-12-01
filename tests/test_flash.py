@@ -16,9 +16,13 @@ BLUE = (255, 60, 0)  # BGR, saturated bright blue
 DIM = (90, 60, 50)
 
 
-def make_frame(lit: bool, side: str = "both") -> np.ndarray:
+def shifted(box: tuple[int, int, int, int], dx: int) -> tuple[int, int, int, int]:
+    return box[0] + dx, box[1], box[2] + dx, box[3]
+
+
+def make_frame(lit: bool, side: str = "both", dx: int = 0) -> np.ndarray:
     frame = np.full((H, W, 3), 40, np.uint8)
-    x0, y0, x1, _ = CAR
+    x0, y0, x1, _ = shifted(CAR, dx)
     frame[y0:, x0:x1] = (70, 70, 70)  # car body
     left, right = (x0 + 30, y0 + 5, x0 + 110, y0 + 20), (x1 - 110, y0 + 5, x1 - 30, y0 + 20)
     for name, (a, b, c, d) in (("left", left), ("right", right)):
@@ -85,6 +89,43 @@ def test_no_lights_is_ignored(cfg: FlashConfig) -> None:
 def test_too_fast_flicker_is_ignored(cfg: FlashConfig) -> None:
     results = run(blink(hz=15, seconds=2), cfg)
     assert not results[-1].emergency_active
+
+
+def test_alert_holds_through_short_gap_then_clears(cfg: FlashConfig) -> None:
+    gap_short = int(0.5 * cfg.alert_hold_s * FPS)
+    gap_long = int(2 * cfg.alert_hold_s * FPS)
+    results = run(blink(hz=3, seconds=2) + [make_frame(False)] * gap_long, cfg)
+    flash_end = int(2 * FPS)
+    assert results[flash_end - 1].emergency_active
+    assert results[flash_end + gap_short].emergency_active  # held, no flicker
+    assert not results[-1].emergency_active  # cleared after the hold
+    assert results[-1].vehicles == []
+
+
+def test_alert_never_flickers_during_steady_flashing(cfg: FlashConfig) -> None:
+    results = run(blink(hz=3, seconds=4), cfg)
+    first = next(i for i, r in enumerate(results) if r.emergency_active)
+    assert all(r.emergency_active for r in results[first:])
+
+
+def test_lightbar_follows_moving_vehicle(cfg: FlashConfig) -> None:
+    state = FlashState()
+    frames = blink(hz=3, seconds=2)
+    for f in frames:
+        analyze_frame(f, [CAR], [1], state, FPS, cfg)
+    dx = 150  # vehicle box moves right; lights still on
+    moved = shifted(CAR, dx)
+    r = analyze_frame(make_frame(True, dx=dx), [moved], [1], state, FPS, cfg)
+    lb = r.vehicles[0].lightbar_box
+    assert lb is not None
+    assert moved[0] <= lb[0] < lb[2] <= moved[2]
+
+
+def test_lightbar_expires_while_alert_is_held(cfg: FlashConfig) -> None:
+    gap = int((cfg.lightbar_hold_s + cfg.alert_hold_s) / 2 * FPS)  # between the two holds
+    results = run(blink(hz=3, seconds=2) + [make_frame(False)] * gap, cfg)
+    assert results[-1].emergency_active
+    assert results[-1].vehicles[0].lightbar_box is None
 
 
 def test_count_transitions() -> None:

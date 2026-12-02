@@ -1,6 +1,9 @@
 # Intel box setup: DL Streamer on the presentation laptop
 
-**Machine** (see [STACK (1).md](<../STACK (1).md>)): HP EliteBook 840 G11 · Core Ultra 7 165U · 32 GB · **Ubuntu 26.04** · OpenVINO already sees `CPU, GPU, NPU`.
+> **Today:** `./setup_intel.sh` then `./run_on_intel.sh` do all of this automatically (see README.md).
+> This page is the manual path and the background for it.
+
+**Machine** (see [BENCHMARKS.md](../BENCHMARKS.md)): HP EliteBook 840 G11 · Core Ultra 7 165U · 32 GB · **Ubuntu 26.04** · OpenVINO already sees `CPU, GPU, NPU`.
 
 The drivers already work, so the goal is to **add DL Streamer without touching them**.
 
@@ -72,7 +75,7 @@ python3 -m pip install pyyaml opencv-python-headless numpy
 
 ## 3. Run our pipeline in the container
 
-The YOLO models come with the repo (`models/`, INT8 + FP16). `clips/` is git-ignored, so copy test videos onto the laptop first (e.g. `scp -r clips user@laptop:~/HackathonBest2026/` or a USB stick).
+All models (YOLO11n, CLIP, lightbar, YAMNet) and the test clips are committed (`models/`, `clips/`), so `git pull` is enough.
 
 Set `detector.device: GPU` in `config.yaml`, then inside the container:
 
@@ -89,8 +92,8 @@ These use plain OpenVINO and already work with the existing setup:
 
 ```bash
 cd ~/HackathonBest2026
-uv sync                     # project .venv; same OpenVINO 2026.5.0 as STACK.md
-uv run pytest -q            # expect 13 passed
+uv sync                     # project .venv
+uv run pytest -q            # ~110 passed (audio tests skip without ffmpeg)
 uv run python scripts/profile_pipeline.py clips/test1.mp4 --device GPU --interval 1
 uv run python scripts/profile_pipeline.py clips/test1.mp4 --device NPU --interval 1
 uv run python scripts/profile_pipeline.py clips/test1.mp4 --device GPU --interval 3

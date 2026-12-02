@@ -24,7 +24,6 @@ from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
-import cv2
 import numpy as np
 
 from src.config import ClassifierConfig, Config, LightbarConfig
@@ -33,8 +32,6 @@ from src.flash.color import Box, emergency_color_mask, roof_band, scene_brightne
 from src.flash.lightbar import LightbarHint, fresh, vouches
 
 Classifier = Callable[[np.ndarray, list[Box]], list[float | None]]
-
-TIER_COLORS = {"high": (0, 0, 255), "mid": (0, 165, 255), "low": (160, 160, 160)}
 
 
 def _area(b: Box) -> int:
@@ -459,17 +456,3 @@ class EmergencyDecider:
         if p is not None and self.cc.min_reads_high > 1 and self.reads.get(track_id, 0) < self.cc.min_reads_high:
             p = min(p, self.cc.high - 1e-3)  # one read is not enough for 'high' (one-off spikes)
         return p
-
-    def draw(self, frame: np.ndarray) -> None:
-        """Write p_emergency under each classified vehicle; colour = tier."""
-        if not self.cc.show_scores:
-            return
-        for v in self._last_tracks:
-            p = self.p_emergency(v.track_id)
-            t = tier(p, self.cc)
-            if t is None:
-                continue
-            label = f"p_emerg {p:.2f}"
-            x0, _, _, y1 = v.box
-            y = min(frame.shape[0] - 5, y1 + 18)
-            cv2.putText(frame, label, (x0, y), cv2.FONT_HERSHEY_SIMPLEX, 0.55, TIER_COLORS[t], 2)

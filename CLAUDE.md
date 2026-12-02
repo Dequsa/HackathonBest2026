@@ -2,9 +2,10 @@
 
 ## Project
 
-> **Branches:** `main-v2` is the new `main`. Branch from it, merge into it and push to it
-> (`git push upstream <branch>:main-v2`). The old `main` is legacy; don't use it.
-> **UI:** `uv run python -m src.ui.server` → http://127.0.0.1:8765 (stdlib, no extra deps).
+> **Branches:** `cyprian-up-to-date` holds the complete project (DL Streamer pipeline, lightbar model,
+> video overlay, siren) and is to become the main branch. `main-v2` is the previous main; the old `main`
+> is legacy. The web UI was removed (it ran the CPU dev runner, not DL Streamer); the overlay on the
+> output video (`src/output/hud.py`) shows the same data.
 
 Edge AI Challenge hackathon: real-time **active emergency vehicle detection** on dashcam video, running locally on Intel hardware (CPU / iGPU / NPU). No cloud inference.
 
@@ -50,16 +51,20 @@ The question for every frame: **"Is an active emergency vehicle present, and if 
 
 Language: **Python**. Heavy lifting (decode, inference) happens in Intel's C/C++ libraries; Python only glues them together. Don't rewrite things in Rust/C++ unless a profiler shows our own Python code is the bottleneck.
 
-Target pipeline (DL Streamer / GStreamer):
+Pipeline as built (DL Streamer / GStreamer, `src/runners/dls.py`, `./run.sh clip.mp4 --print`):
 
 ```
-filesrc → decodebin (VA-API, iGPU)
-  → gvadetect  (vehicle detector, OpenVINO IR, device=GPU, inference-interval=2..3)
-  → gvatrack   (stable track IDs between detector runs)
-  → [optional] gvadetect (lightbar detector on emergency crops, device=NPU)
-  → gvapython  (flash detection + JSON output, CPU)
-  → gvafpscounter → gvawatermark → encode → MP4
+filesrc → decodebin3 (VA-API, iGPU) → queue
+  → gvadetect  (YOLO11n INT8, device=GPU, every frame) → queue
+  → videoconvert (BGRx)
+  → gvapython  (src/runners/gva_callback.py, CPU: our Kalman tracker, flash analysis,
+                CLIP on the NPU, lightbar model async on the NPU, YAMNet siren on the CPU,
+                decision, JSONL, video overlay) → queue
+  → gvafpscounter → videoconvert → vah264enc (iGPU) → h264parse → mp4mux (fragmented) → filesink
 ```
+
+(gvatrack was replaced by our Kalman tracker in the callback: it keeps IDs through occlusions. The
+explicit VA decoder `--decode va` was slower and hung on the Core Ultra 7 165U, so decodebin3 is the default.)
 
 Two implementations of the same logic:
 1. **`dev` runner (works on macOS):** plain OpenCV `VideoCapture` + OpenVINO Python API on CPU. For developing and tuning the flash logic anywhere.

@@ -1,5 +1,9 @@
 # Rozpoznawanie pojazdów służb, czerwone światła, OCR i tracking z Kalmanem
 
+> **Historyczne (raport z 2026-12-01).** Aktualny stan: README.md i CLAUDE.md. Od tego czasu runner DL Streamera
+> ma pełną logikę (CLIP, nasz tracker z Kalmanem, model belki, syrenę), a `DO-desquosa.md` i skrypty
+> `compare_detectors.py` / `compare_trackers.py` usunięto (są w historii gita).
+>
 > **Uwaga (2026-12-01):** OCR został usunięty z kodu (`src/classify/ocr.py`, sekcja `ocr:` w configu, extra `ocr`). Fragmenty o OCR poniżej są historyczne.
 
 Dokumentacja części „osoby 3” (stan: 2026-12-01). Szczegóły techniczne po angielsku:

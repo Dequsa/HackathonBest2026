@@ -75,6 +75,16 @@ def test_alternating_left_right_is_detected(cfg: FlashConfig) -> None:
     assert results[-1].vehicles[0].verdict.lr_corr < 0
 
 
+def test_left_right_in_sync_costs_confidence_like_hazards(cfg: FlashConfig) -> None:
+    """Hazards flash both sides together: lr_corr >= hazard_sync_corr -> penalty, below an
+    alternating bar with the same rhythm."""
+    sync = run(blink(hz=3, seconds=2), cfg)[-1].all_tracks[0].verdict
+    alt = run(blink(hz=3, seconds=2, alternate=True), cfg)[-1].all_tracks[0].verdict
+    assert sync.lr_corr >= cfg.hazard_sync_corr
+    assert alt.lr_corr <= cfg.antiphase_corr
+    assert sync.confidence < alt.confidence
+
+
 def test_steady_blue_is_ignored(cfg: FlashConfig) -> None:
     results = run([make_frame(True)] * 60, cfg)
     assert not any(r.emergency_active for r in results)

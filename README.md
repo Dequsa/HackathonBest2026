@@ -1,82 +1,91 @@
 # akcja-spucha
 
-Real-time **active emergency vehicle detection** on dashcam video, running locally on Intel hardware via OpenVINO (Edge AI Challenge hackathon). See [CLAUDE.md](CLAUDE.md) for requirements, scoring and design.
+Real-time **active emergency vehicle detection** on dashcam video, running locally on Intel hardware
+(CPU / iGPU / NPU) via OpenVINO and DL Streamer (Edge AI Challenge hackathon).
+Requirements, scoring and design: [CLAUDE.md](CLAUDE.md). Performance: [BENCHMARKS.md](BENCHMARKS.md).
 
-## Quick start (macOS / any CPU)
+Input: an MP4. Output: `<clip>_annotated.mp4` and `<clip>.jsonl` (one record per frame, the required schema:
+`emergency_active`, `vehicles[].confidence`, `box_2d`, `lightbar_box_2d`).
+
+## How it decides
+
+An alert needs two independent pieces of evidence: **something on the roof flashes blue at 1-14 Hz**
+(our own flash analysis, no neural net) **and CLIP says the vehicle looks like an emergency vehicle**.
+
+| Step | What | Where it runs (laptop) |
+|---|---|---|
+| decode | `decodebin3` (VA-API) | iGPU |
+| vehicles | YOLO11n INT8 (COCO car / bus / truck) | iGPU |
+| tracking | our Kalman tracker (stable IDs through occlusion) | CPU |
+| flash | roof band -> blue / bright masks -> 1 s series -> swing, cycles, Hz, left/right correlation | CPU |
+| lightbar | our YOLO11n "lightbar" model on vehicle crops, async, assist only | NPU |
+| emergency? | CLIP ViT-B/32 INT8, zero-shot prompts, only on suspicious vehicles | NPU |
+| decision | flash x CLIP + filters (reflections, neighbours, nested boxes, spill) | CPU |
+| siren | YAMNet on the audio track, every 0.5 s; shown on the video, +0.05 confidence to vehicles already alerting | CPU |
+| output | JSONL + video overlay, `vah264enc` | CPU / iGPU |
+
+The video overlay (`src/output/hud.py`) shows everything the jury scores: EMERGENCY ACTIVE / CLEAR,
+whole-pipeline FPS, time to first alert, which device runs which model, per alert its confidence, CLIP p
+and the reason (Hz, cycles, left/right correlation), the lightbar box, and the frame's JSON record.
+
+## Intel laptop (Ubuntu + DL Streamer, Docker): the presentation setup
+
+```bash
+./setup_intel.sh        # checks drivers / devices / models, builds the image, picks the device split
+./run_on_intel.sh       # every clip in clips/ -> out/intel_<date>/ (+ summary.txt); --play each|end
+./bench_intel.sh        # FPS + callback ms: older commit vs now, and whether the JSONL is identical
+./profile_intel.sh      # where FPS goes: variants without encode / callback / JSON bar / lightbar
+./run.sh clips/x.mp4 --print   # one clip; --print shows the gst-launch pipeline
+```
+
+Per-stage flags of `src/runners/dls.py` (pass through the scripts): `--devices split|gpu|cpu|config`,
+`--decode auto|va|cpu` (default auto = decodebin3), `--detect-device`, `--clip-device`, `--lightbar-device`,
+`--siren-device`, `--encoder vah264enc|sw|none`, `--set section.key=value`.
+
+## Any computer (development)
 
 ```bash
 uv sync
-uv run python -m src.runners.dev clips/input.mp4 --out out/
+uv run python -m src.runners.dev clips/pos_pl_koszalin_ambulance.mp4 --out out/   # OpenCV + OpenVINO
+uv run python scripts/play.py                     # debug viewer on a random clip (click a vehicle)
+uv run python -m src.runners.dls_sim clips/x.mp4 --out out/   # the DL Streamer callback without GStreamer
 ```
 
-The YOLO11n models (OpenVINO INT8 + FP16) are in `models/`, so no PyTorch is needed. To re-export them: `uv run --extra export python scripts/export_model.py --weights yolo11n.pt`. They're derived from [Ultralytics YOLO11n](https://github.com/ultralytics/ultralytics) (AGPL-3.0). Test videos go in `clips/` (git-ignored).
+Same decisions as on the laptop (the logic lives in pure functions in `src/flash/` and `src/classify/`);
+FPS here is CPU only and means nothing. Siren needs `ffmpeg` on the PATH.
 
-Outputs: `out/<name>_annotated.mp4` (with whole-pipeline FPS overlay) and `out/<name>.jsonl` (one record per frame).
+All models are committed in `models/` (OpenVINO IR, no PyTorch needed): YOLO11n INT8, CLIP image encoder
+INT8 + prompt embeddings, our lightbar YOLO11n INT8, YAMNet FP16. Re-export with `scripts/export_*.py`.
+YOLO11n is derived from [Ultralytics YOLO11n](https://github.com/ultralytics/ultralytics) (AGPL-3.0).
 
-**Audio (optional):** if the clip has an audio track and `ffmpeg` is installed, YAMNet listens for sirens every 0.5 s. A heard siren only lowers the bar for vehicles that already flash (fewer cycles needed, red lights allowed, small confidence bonus); it never raises an alert by itself. Without audio the pipeline behaves exactly as before. Check a clip's audio with `python -m src.audio clips/input.mp4`.
-### Emergency-vehicle classifier (CLIP)
+Test clips are committed in `clips/` (`pos_*` with an active emergency vehicle, `neg_*` without;
+`*_360p.mp4` are downscaled copies for the FPS comparison).
 
-Alerts are gated on "is it an emergency-services vehicle?" and red lights count for those vehicles
-(`classifier:` in `config.yaml`, details in [docs/emergency-classifier.md](docs/emergency-classifier.md)):
+## Results (Intel Core Ultra 7 165U, 2026-12-02)
 
-```bash
-uv sync --extra export
-uv run --extra export python scripts/export_clip.py   # once: CLIP image encoder -> models/clip_b32/
-```
-
-Set `classifier.enabled: false` to run without it.
-
-## Try it on a random clip
-
-```bash
-uv run python scripts/play.py                  # debug viewer on a random clip from clips/
-uv run python scripts/play.py dev              # dev run: annotated video + JSONL in out/
-uv run python scripts/play.py --neg            # only clips without an emergency vehicle (--pos: with one)
-uv run python scripts/play.py --clip koszalin  # a clip whose name contains "koszalin"
-uv run python scripts/play.py --list           # list the clips
-```
-
-Add `--seed N` to get the same pick again; anything after `--` goes to the runner (e.g. `-- --start 5`).
-Debug viewer keys: space play/pause, `.` step, click a vehicle, `d b m w l` layers, `r` reload `config.yaml`, `q` quit.
-
-## Intel box (Ubuntu + DL Streamer, Docker)
-
-Two commands. `setup_intel.sh` checks the laptop (Docker, iGPU / NPU drivers and access,
-models, clips), builds the image, compiles YOLO / CLIP / YAMNet on GPU / NPU / CPU, does a test run
-on one clip and saves the device split that works to `.intel_devices`. `run_on_intel.sh` then
-runs every clip in `clips/`, prints a summary and plays each annotated video:
-
-```bash
-./setup_intel.sh                        # check + fix (asks before sudo); --yes: no questions
-./run_on_intel.sh                       # all clips with the saved split (default: iGPU / NPU / CPU)
-./run_on_intel.sh --devices cpu         # presets: split | gpu | cpu | config (= config.yaml)
-./run_on_intel.sh --clip-device GPU clips/pos_uk*.mp4   # override one stage, chosen clips
-./run_on_intel.sh --play end            # play after all clips; --play none: no playback
-./run.sh clips/input.mp4 --print        # one clip; --print shows the gst-launch pipeline
-```
-
-Per-stage flags of `src/runners/dls.py` (all pass through both scripts): `--decode va|cpu|auto`,
-`--detect-device`, `--clip-device`, `--siren-device`, `--encoder vah264enc|sw`, `--nireq`, `--preproc`.
-Flash logic, tracker and JSON always run on the CPU in the gvapython callback.
+- 0 false alarms on the 8 negative clips; alerts on 18 of 19 positive clips (the miss is a pure glare
+  with no visible vehicle).
+- Whole pipeline 25-52 FPS depending on the clip (720p ~25-32, 360p ~34-52); Python callback 14-19 ms/frame.
+- Code changes are checked for identical JSONL: `scripts/golden.py` (desktop), `./bench_intel.sh` (laptop).
 
 ## Layout
 
 ```
-src/flash/       pure detection logic (HSV mask, blobs, temporal decision), shared by both runners
-src/detect/      OpenVINO wrappers: YOLO vehicles, YAMNet siren score
-src/audio/       audio decode (ffmpeg), siren hysteresis, SirenListener for the runners
-src/tracking.py  IoU tracker (dev runner; DL Streamer uses gvatrack)
-src/classify/    CLIP emergency-vehicle classifier, final alert decision (dev runner)
-src/detect/      OpenVINO YOLO wrapper (dev runner)
-src/tracking.py  IoU tracker + Kalman motion prediction (dev runner; DL Streamer uses gvatrack), see docs/kalman-tracking.md
-src/output/      JSON schema + JSONL writer + video annotation
-src/runners/     dev.py (OpenCV + OpenVINO), dls.py + gva_callback.py (DL Streamer)
-config.yaml      every threshold
-tests/           synthetic-frame + schema tests
+src/flash/        flash analysis: colour masks, roof band, pixel ownership, time series, lightbar box
+src/classify/     CLIP classifier and the final decision + false-alarm filters
+src/detect/       OpenVINO wrappers: YOLO, lightbar model (async), YAMNet
+src/audio/        audio decode (ffmpeg), siren hysteresis, SirenListener
+src/tracking.py   IoU + Kalman tracker
+src/output/       JSON schema + validation, JSONL writer, video overlay (hud.py)
+src/runners/      dls.py + gva_callback.py (DL Streamer), dev.py (OpenCV), dls_sim.py, debug_ui.py
+scripts/          exports, golden / A-B / sweep / eval tools, lightbar dataset + training notebook
+config.yaml       every threshold, with where it came from
+data/answer_key/  vehicle-level labels for scripts/eval_vehicles.py
+tests/            synthetic-frame, decision, schema, overlay, runner and audio tests
 ```
 
 ## Tests
 
 ```bash
-uv run pytest
+uv run pytest      # ~110 tests; audio tests skip without ffmpeg
 ```

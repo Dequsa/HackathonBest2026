@@ -1,5 +1,9 @@
 # Test DL Streamera na laptopie serwerowym (gałąź `feat/dls-decider`)
 
+> **Historyczne:** ta gałąź jest już w `cyprian-up-to-date`. Dziś wystarczy `./setup_intel.sh` i
+> `./run_on_intel.sh` (README.md). Potok poniżej ma od tego czasu jeszcze model belki (NPU), nakładkę
+> `src/output/hud.py` i syrenę YAMNet; opis potoku: CLAUDE.md, sekcja Architecture.
+
 Cel: sprawdzić, że runner DL Streamera (`src/runners/dls.py`) działa z pełną logiką (CLIP,
 czerwone światła, sąsiedzi, Kalman, syrena) i ile jest szybszy od runnera `dev`.
 Ogólna konfiguracja Dockera i sterowników: [intel-setup.md](intel-setup.md).

@@ -165,7 +165,7 @@ class ClassifierConfig:
     probe_blend: float = 0.0  # p_emergency = (1-w) zero-shot + w probe (0 = off; needs neighbour_probe file)
     ema: float = 0.5  # weight of the newest p in the per-track running average
     suspect_swing_frac: float = 0.5  # classify a track once its light swing >= this * flash.min_swing
-    show_scores: bool = True  # draw p_emergency next to classified vehicles
+    show_scores: bool = True  # video overlay: CLIP p next to mid/high suspects (src/output/hud.py)
     hf_model: str = "openai/clip-vit-base-patch32"  # only used by the export script
     model_dir: str = "models/clip_b32"  # image_encoder.xml + text_embeds.npy + labels.json
     device: str = "CPU"

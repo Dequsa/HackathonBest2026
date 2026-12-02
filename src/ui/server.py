@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, urlparse
 import cv2
 
 from src.config import load_config
+from src.detect.lightbar import open_lightbar_stage
 from src.detect.yolo import YoloDetector
 from src.fps import FpsMeter
 from src.output import JsonlWriter, build_record
@@ -64,6 +65,7 @@ class Job:
                       status="loading models")
             detector = YoloDetector(cfg.detector)
             listener, _ = open_siren_listener(self.video, cfg)
+            lightbar, _ = open_lightbar_stage(cfg.lightbar)  # assist model on vehicle crops (NPU)
             tracker = IouTracker(cfg.tracker, frame_size=(w, h))
             state, decider = FlashState(), None
             if cfg.classifier.enabled:  # flash x CLIP "is it an emergency vehicle?"
@@ -83,11 +85,16 @@ class Job:
                     else:
                         boxes, ids = tracker.predict()
                     siren = listener.heard_at((idx + 1) / src_fps) if listener else False
+                    hints = lightbar.hints() if lightbar else None  # assist answers so far (non-blocking)
                     if decider is not None:
-                        result = decider.step(frame, boxes, ids, siren=siren)
+                        result = decider.step(frame, boxes, ids, siren=siren, hints=hints)
                     else:
-                        result = analyze_frame(frame, boxes, ids, state, src_fps, cfg.flash, siren=siren)
+                        result = analyze_frame(frame, boxes, ids, state, src_fps, cfg.flash, siren=siren,
+                                               hints=hints, lb_cfg=cfg.lightbar if lightbar else None)
                         prune(state, cfg.tracker.max_missed_frames)
+                    if lightbar:  # async: the NPU works on these crops while we draw and encode
+                        lightbar.submit(frame, result.all_tracks, idx)
+                        lightbar.prune(decider.blue_state.tracks if decider is not None else state.tracks)
                     record = build_record(result)
                     jw.write(record)
                     # explain before drawing, so the crops are the clean frame
@@ -119,6 +126,8 @@ class Job:
             cap.release()
             if listener:
                 listener.close()
+            if lightbar:
+                lightbar.close()
             self._set(status="stopped" if self.stop_flag.is_set() else "done")
         except Exception as e:  # surface to the UI instead of dying silently
             self._set(status="error", error=f"{type(e).__name__}: {e}")

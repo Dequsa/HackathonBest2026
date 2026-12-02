@@ -57,7 +57,7 @@ flash:
   window_s: 1.0
   min_samples: 8
   min_swing: 0.01          # max - min of lit fraction within the window (a thin bar at 360p is ~2% of the roof band)
-  min_cycles: 2            # full on/off cycles (TTAL vs FP trade-off)
+  min_cycles: 1.5          # was 2: flash confirmed half a cycle sooner (answer key: +1 emergency vehicle found)
   min_hz: 1.0
   max_hz: 14.0             # UK LED bars flash in quick bursts: 10-12 Hz on catford (6.0 rejected them)
   hysteresis_on: 0.6       # fraction of window range counted as "on"
@@ -109,7 +109,7 @@ flash:
   box_size: [64, 48]            # whole-box masks are shrunk to this (area-averaged) for the stats
   bright_spot_frac: 0.15        # a light must be smaller than this share of the box (bright paint is not)
   bright_contrast_min: 40       # ...and this much brighter than its surroundings (white top-hat)
-  bright_max_scene_brightness: 100  # only in dark scenes (mean of max(B,G,R), 0-255): in daylight the bright
+  bright_max_scene_brightness: 70  # was 100: glare check only in really dark scenes (exeter: wrong-car time 2.1 -> 0.5 s)
                                     # check caught reflections of real lights on nearby cars (tuned on test1: night 26-56, day 86-110)
 
 audio:
@@ -143,7 +143,7 @@ output:
 classifier:
   enabled: true
   red_for_emergency: true
-  high: 0.5
+  high: 0.6                # was 0.5: strict - CLIP must be surer (answer key: wrong-vehicle time 12.7 -> 7.1 s)
   low: 0.2
   mid_min_flash_conf: 0.7
   mid_alerts: false        # real clips: the uncertain band was mostly blue cars, sky reflections, lit neighbours
@@ -157,8 +157,8 @@ classifier:
   lightbar_owner_frac: 0.5 # drop an alert whose light bar lies this much inside another alert's box
   # Reflections: an emergency vehicle's lights reflect off the cars around it, which then
   # 'flash' in step with it, only weaker. 0 = off.
-  reflection_sync_corr: 0.8  # alert flashing in step (correlation >= this) with a flashing neighbour ...
-  reflection_max_ratio: 0.5  # ... and swinging less than this x as much -> a reflection, dropped
+  reflection_sync_corr: 0.7  # was 0.8: alert flashing in step (correlation >= this) with a flashing neighbour ...
+  reflection_max_ratio: 0.7  # was 0.5: ... and swinging less than this x as much -> a reflection, dropped
   min_reads_high: 2          # CLIP reads before a track can be 'high' (single reads spiked to 0.6-0.9 on plain cars)
   # Next to a dominant emergency vehicle: reflections on touching cars look like lamps
   # (catford: van 0.81 next to police 0.92). Such an alert loses dominant_penalty of its p

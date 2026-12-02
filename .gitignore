@@ -34,3 +34,6 @@ models/*
 
 # device split picked by setup_intel.sh on the Intel laptop
 .intel_devices
+
+# Crops / training data cut from the clips (regenerate with scripts/probe_extract.py)
+datasets/

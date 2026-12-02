@@ -10,6 +10,7 @@ Work is split across the Intel laptop's devices (each stage can be overridden):
     decode (H.264 -> frames)  --decode          va (iGPU)         cpu     va
     YOLO vehicle detector     --detect-device   GPU               CPU     GPU
     CLIP emergency classifier --clip-device     NPU               CPU     GPU
+    lightbar model (assist)   --lightbar-device NPU               CPU     GPU
     YAMNet siren (audio)      --siren-device    CPU               CPU     CPU
     encode (annotated MP4)    --encoder         vah264enc (iGPU)  sw      vah264enc
     flash logic, tracker, JSON                  CPU (gvapython callback, always)
@@ -39,6 +40,8 @@ PRESETS = {
     "cpu": ("cpu", "CPU", "CPU", "CPU", "sw"),
     "config": ("auto", None, None, None, "vah264enc"),
 }
+# lightbar model (OpenVINO in the callback, async) per preset; None keeps config.yaml's device
+LIGHTBAR_PRESET = {"split": "NPU", "gpu": "GPU", "cpu": "CPU", "config": None}
 SW_ENCODER = "openh264enc"  # software H.264 encoder shipped with the DL Streamer image
 
 
@@ -58,7 +61,7 @@ def build_pipeline(video: Path, out_dir: Path, config: Path, fps: float,
                    tracker: str = "ours", watermark: bool = False, device: str | None = None,
                    decode: str = "auto", clip_device: str | None = None, siren_device: str | None = None,
                    encoder: str = "vah264enc", nireq: int = 0, preproc: str = "",
-                   queues: bool = True) -> str:
+                   queues: bool = True, lightbar_device: str | None = None) -> str:
     """tracker="ours": our Kalman tracker in the callback (gvadetect must run every frame,
     since the callback can't tell skipped frames from frames without vehicles).
     tracker="gvatrack": Intel's tracker, honours detector.inference_interval.
@@ -70,7 +73,8 @@ def build_pipeline(video: Path, out_dir: Path, config: Path, fps: float,
     d = cfg.detector
     interval = 1 if tracker == "ours" else d.inference_interval
     out_video = out_dir / f"{video.stem}_annotated.mp4"
-    overrides = {k: v for k, v in (("classifier.device", clip_device), ("siren.device", siren_device)) if v}
+    overrides = {k: v for k, v in (("classifier.device", clip_device), ("siren.device", siren_device),
+                                    ("lightbar.device", lightbar_device)) if v}
     kwarg = json.dumps({"config": str(config), "jsonl": str(out_dir / f"{video.stem}.jsonl"), "fps": fps,
                         "video": str(video), "tracker": tracker, "overrides": overrides})
     detect = (f"gvadetect model={d.model_xml} device={device or d.device} inference-interval={interval} "
@@ -120,6 +124,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="YOLO (gvadetect): GPU / NPU / CPU / AUTO")
     p.add_argument("--clip-device", help="CLIP classifier (OpenVINO in the callback): NPU / GPU / CPU")
     p.add_argument("--siren-device", help="YAMNet siren model: CPU / GPU / NPU")
+    p.add_argument("--lightbar-device", help="lightbar model (assist, async in the callback): NPU / GPU / CPU; "
+                   "falls back to CPU if the device is missing or fails")
     p.add_argument("--encoder", help="vah264enc (iGPU), sw (openh264enc) or any GStreamer H.264 encoder")
     p.add_argument("--nireq", type=int, default=0, help="parallel inference requests in gvadetect (0 = default)")
     p.add_argument("--preproc", default="", help="gvadetect pre-process-backend, e.g. va / va-surface-sharing / opencv")
@@ -132,6 +138,7 @@ def main(argv: list[str] | None = None) -> int:
     det = a.detect_device or det
     clip = a.clip_device or clip
     siren = a.siren_device or siren
+    lightbar = a.lightbar_device or LIGHTBAR_PRESET[a.devices]
     enc = a.encoder or enc
 
     cap = cv2.VideoCapture(str(a.video))
@@ -140,8 +147,9 @@ def main(argv: list[str] | None = None) -> int:
 
     a.out.mkdir(parents=True, exist_ok=True)
     pipeline = build_pipeline(a.video, a.out, a.config, fps, a.tracker, a.watermark, det,
-                              decode, clip, siren, enc, a.nireq, a.preproc, not a.no_queue)
-    print(f"devices: decode={decode} yolo={det or 'config'} clip={clip or 'config'} "
+                              decode, clip, siren, enc, a.nireq, a.preproc, not a.no_queue,
+                              lightbar_device=lightbar)
+    print(f"devices: decode={decode} yolo={det or 'config'} clip={clip or 'config'} lightbar={lightbar or 'config'} "
           f"siren={siren or 'config'} encode={enc}", flush=True)
     if a.print:
         print(f"gst-launch-1.0 -e {pipeline}")

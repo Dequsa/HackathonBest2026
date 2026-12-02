@@ -172,6 +172,47 @@ class ClassifierConfig:
 
 
 @dataclass(frozen=True)
+class LightbarConfig:
+    """Lightbar detector on vehicle crops (YOLO11n, trained on our clips), meant for the NPU.
+
+    Assist only: it never vetoes the flash logic. It (1) supplies a tighter lightbar_box_2d,
+    (2) lets a confidently seen lightbar alert after fewer flash cycles, and (3) vouches for a
+    flashing vehicle CLIP cannot judge (tiny / dark boxes -> p unknown or 'mid')."""
+
+    enabled: bool = False
+    model_xml: str = "models/lightbar_int8_openvino_model/lightbar.xml"
+    device: str = "NPU"            # falls back to CPU when the device is missing (macOS, no NPU)
+    input_size: int = 224          # static square input; NPU needs fixed shapes
+    conf_threshold: float = 0.3
+    cache_dir: str = "models/ov_cache"  # compiled-blob cache, makes NPU start-up fast after the first run
+    jobs: int = 2                  # parallel async requests; a crop is skipped if all are busy
+
+    # Crop = vehicle box, extended upwards (same geometry as in training)
+    crop_extend_up_frac: float = 0.2
+    crop_margin_frac: float = 0.05
+
+    # Scheduling: only suspicious tracks, at most once per N frames each
+    candidate_min_swing: float = 0.02  # roof-band or whole-box light swing that makes a track a candidate
+    every_n_frames: int = 5
+    hint_ttl_s: float = 1.0        # forget a model answer after this long
+
+    # Evidence fusion with the temporal flash decision (never lowers it)
+    fast_min_score: float = 0.6    # lightbar this sure -> fewer flash cycles needed
+    fast_min_cycles: int = 1
+    fusion_weight: float = 0.3     # confidence = max(flash, (1-w)*flash + w*lightbar score)
+    no_lightbar_penalty: float = 0.0  # > 0 lets repeated misses lower confidence (off: assist only)
+    min_checks_for_penalty: int = 2
+    prefer_model_box: bool = True  # lightbar_box_2d from the model when it has one (tighter at night)
+
+    # Vouching for vehicles CLIP cannot judge: a flashing vehicle with p unknown / 'mid' still
+    # alerts when the model saw a lightbar on it at least vouch_min_hits times (score >= vouch_min_score).
+    vouch_unknown: bool = True
+    vouch_mid: bool = True
+    vouch_min_score: float = 0.5
+    vouch_min_hits: int = 2
+
+
+@dataclass(frozen=True)
 class Config:
     detector: DetectorConfig = field(default_factory=DetectorConfig)
     tracker: TrackerConfig = field(default_factory=TrackerConfig)
@@ -180,6 +221,7 @@ class Config:
     audio: AudioConfig = field(default_factory=AudioConfig)
     siren: SirenConfig = field(default_factory=SirenConfig)
     classifier: ClassifierConfig = field(default_factory=ClassifierConfig)
+    lightbar: LightbarConfig = field(default_factory=LightbarConfig)
 
 
 def _build(cls: type, raw: dict[str, Any] | None) -> Any:
@@ -205,4 +247,5 @@ def load_config(path: str | Path = "config.yaml") -> Config:
         audio=_build(AudioConfig, raw.get("audio")),
         siren=_build(SirenConfig, raw.get("siren")),
         classifier=_build(ClassifierConfig, raw.get("classifier")),
+        lightbar=_build(LightbarConfig, raw.get("lightbar")),
     )

@@ -14,6 +14,7 @@ import cv2
 
 from src.audio.listener import open_siren_listener
 from src.config import load_config
+from src.detect.lightbar import open_lightbar_stage
 from src.detect.yolo import YoloDetector
 from src.flash import FlashState, analyze_frame, prune
 from src.fps import FpsMeter
@@ -50,6 +51,9 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
     print(siren_status)
     siren_frames = 0
 
+    lightbar, lb_status = open_lightbar_stage(cfg.lightbar)  # assist model on vehicle crops (NPU)
+    print(lb_status)
+
     tracker = IouTracker(cfg.tracker, frame_size=(w, h))  # keeps predicted boxes inside the frame
     state = FlashState()
     decider = None
@@ -78,11 +82,16 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
             siren_frames += siren
 
             # Exactly one analysis per frame: the classifier path runs its own (blue and red).
+            hints = lightbar.hints() if lightbar else None  # answers that came back so far (non-blocking)
             if decider is not None:
-                result = decider.step(frame, boxes, ids, siren=siren)
+                result = decider.step(frame, boxes, ids, siren=siren, hints=hints)
             else:
-                result = analyze_frame(frame, boxes, ids, state, src_fps, cfg.flash, siren=siren)
+                result = analyze_frame(frame, boxes, ids, state, src_fps, cfg.flash, siren=siren,
+                                       hints=hints, lb_cfg=cfg.lightbar if lightbar else None)
                 prune(state, cfg.tracker.max_missed_frames)
+            if lightbar:  # async: the NPU works on these crops while we draw and encode
+                lightbar.submit(frame, result.all_tracks, idx)
+                lightbar.prune(decider.blue_state.tracks if decider is not None else state.tracks)
 
             record = build_record(result)
             if validate:
@@ -115,6 +124,9 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
     writer.release()
     if listener:
         listener.close()
+    if lightbar:
+        lightbar.close()
+        print(f"lightbar: crops_sent={lightbar.submitted} skipped_busy={lightbar.skipped_busy}")
     print(f"frames={idx} alert_frames={alerts} first_alert_frame={first_alert} "
           f"siren_frames={siren_frames} last_fps={fps or 0:.1f}")
     print(f"video: {out_video}\njsonl: {out_json}")

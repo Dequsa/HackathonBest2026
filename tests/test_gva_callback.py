@@ -135,3 +135,24 @@ def test_pipeline_tracker_modes(tmp_path: Path) -> None:
     assert '"tracker": "ours"' in ours and '"video": "c.mp4"' in ours
     intel = build_pipeline(Path("c.mp4"), tmp_path, Path(cfg), 30.0, tracker="gvatrack", watermark=True)
     assert "gvatrack" in intel and "gvawatermark" in intel
+
+
+def test_lightbar_model_runs_in_the_callback_even_without_npu_or_writable_cache(tmp_path: Path) -> None:
+    """Intel laptop / Docker: lightbar.device NPU (may be missing -> CPU) and a cache dir the
+    'dlstreamer' user can't create must not break the pipeline."""
+    blocker = tmp_path / "not_a_dir"
+    blocker.write_text("x")
+    text = Path(config(tmp_path, classifier=False)).read_text(encoding="utf-8")
+    text = text.replace("model_xml: models/lightbar_int8_openvino_model/lightbar.xml",
+                        f"model_xml: {(ROOT / 'models/lightbar_int8_openvino_model/lightbar.xml').as_posix()}")
+    cfg = tmp_path / "lb.yaml"
+    cfg.write_text(text, encoding="utf-8")
+    out = tmp_path / "x.jsonl"
+    cb = EmergencyCallback(str(cfg), str(out), FPS, tracker="ours",
+                           overrides={"lightbar.device": "NPU", "lightbar.cache_dir": str(blocker / "cache")})
+    assert cb.lightbar is not None
+    run(cb)
+    cb.lightbar.close()
+    recs = [json.loads(line) for line in out.read_text().splitlines()]
+    assert len(recs) == 60 and recs[-1]["emergency_active"]
+    assert cb.lightbar.submitted > 0  # crops of the flashing car went to the model

@@ -48,7 +48,7 @@ def _text(frame: np.ndarray, text: str, org: tuple[int, int], scale: float, colo
     x, y = org
     if bg:
         cv2.rectangle(frame, (x - 2, y - th - 3), (x + tw + 2, y + base), (20, 20, 20), -1)
-    cv2.putText(frame, text, (x, y), FONT, scale, color, thick, cv2.LINE_AA)
+    cv2.putText(frame, text, (x, y), FONT, scale, color, thick, cv2.LINE_8)  # LINE_AA cost ms on the laptop
     return x + tw
 
 
@@ -104,7 +104,7 @@ class Hud:
                 continue
             p = self.p_of(v.track_id) if self.p_of else None
             t = self.tier_of(p) if (self.tier_of and p is not None) else None
-            if self.draw_suspects and t is not None:
+            if self.draw_suspects and t in ("mid", "high"):  # 'low' = plain cars: no label, less clutter
                 cv2.rectangle(frame, v.box[:2], v.box[2:], TIER_COLORS[t], 1)
                 _text(frame, f"CLIP {p:.2f}", (v.box[0] + 2, min(bottom - 4, v.box[3] + int(16 * s))),
                       0.45 * s, TIER_COLORS[t], 1, bg=True)
@@ -119,7 +119,8 @@ class Hud:
             why = _why(v)
             tw = max(cv2.getTextSize(title, FONT, 0.55 * s, thick)[0][0], cv2.getTextSize(why, FONT, 0.45 * s, 1)[0][0])
             tx = max(2, min(x0, w - tw - 4))
-            ty = y0 - int(8 * s) - line if y0 > 4 * line else min(y1 + line, bottom - int(24 * s))
+            top = y0 if v.lightbar_box is None else min(y0, v.lightbar_box[1])  # above a bar that sticks out
+            ty = top - int(8 * s) - line if top > 4 * line else min(y1 + line, bottom - int(24 * s))
             _text(frame, title, (tx, ty), 0.55 * s, RED, thick, bg=True)
             _text(frame, why, (tx, ty + int(20 * s)), 0.45 * s, WHITE, 1, bg=True)
             if v.lightbar_box is not None:

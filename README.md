@@ -1,4 +1,4 @@
-# akcja-spucha
+# Pullover
 
 Real-time **active emergency vehicle detection** on dashcam video, running locally on Intel hardware
 (CPU / iGPU / NPU) via OpenVINO and DL Streamer (Edge AI Challenge hackathon).

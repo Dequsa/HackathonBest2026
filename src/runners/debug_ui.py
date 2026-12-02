@@ -32,7 +32,7 @@ from src.flash.color import (blank_ignored, blank_other_vehicles, bright_mask, e
 from src.fps import FpsMeter
 from src.tracking import IouTracker
 
-WIN = "akcja-spucha debug"
+WIN = "Pullover debug"
 PANEL_W = 440
 COCO = {2: "car", 3: "moto", 5: "bus", 7: "truck"}
 

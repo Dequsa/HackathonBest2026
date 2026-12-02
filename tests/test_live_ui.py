@@ -143,7 +143,7 @@ def test_http_lists_clips_and_serves_the_latest_frame(tmp_path: Path) -> None:
         run = str(hub.run.get("started"))
         res = urllib.request.urlopen(f"{base}/live.jpg?after=-1&run={run}")
         assert res.read() == b"\xff\xd8x" and json.loads(res.headers["X-Info"])["frame"] == 0  # picture + its info
-        assert b"akcja-spucha live" in urllib.request.urlopen(base + "/").read()
+        assert b"Pullover live" in urllib.request.urlopen(base + "/").read()
         hub.frame({"frame": 1, "t": 1 / 30, "active": False}, b"\xff\xd8y")
         res = urllib.request.urlopen(f"{base}/live.jpg?after=0&run={run}")  # waits for the next frame
         assert res.read() == b"\xff\xd8y" and json.loads(res.headers["X-Info"])["frame"] == 1

@@ -12,6 +12,9 @@ Sources
   pseudo-labelled frames of datasets/raw_youtube/*.mp4 every --every seconds, labelled by the
                   trained CLIP probe: p > --hi -> emergency, p < --lo -> vehicle; a frame with any
                   vehicle in between is skipped (no doubtful lessons). Small boxes -> vehicle.
+  known negative  --negatives videos (no emergency vehicle at all, confirmed by a person), every
+                  --neg-every seconds: every detected vehicle is "vehicle". These teach the model
+                  its own mistakes (hard negatives) and are never pseudo-labelled.
 Leak check: a frame whose vehicle crops are near-duplicates (CLIP cosine > --dup) of a crop from
 the labelled test clips (datasets/vehicle_crops) is skipped, so clips/ stays an honest test set.
 Whole videos in VAL_VIDEOS go to the validation split.
@@ -169,6 +172,20 @@ def pseudo_labelled(videos: list[Path], det: YoloDetector, clip: Clip, out: Writ
     return skipped
 
 
+def known_negative(videos: list[Path], det: YoloDetector, out: Writer, every: float) -> int:
+    n = 0
+    for path in videos:
+        cap = cv2.VideoCapture(str(path))
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        cap.release()
+        for fi, frame in frames_at(path, set(range(0, total, max(1, round(every * fps))))):
+            boxes = [tuple(int(c) for c in d.box) for d in det(frame)]
+            out.write(path.stem, fi, frame, boxes, [0] * len(boxes))
+            n += 1
+    return n
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--out", type=Path, default=ROOT / "datasets" / "yolo_emergency")
@@ -182,6 +199,8 @@ def main() -> int:
     p.add_argument("--hi", type=float, default=0.9)
     p.add_argument("--dup", type=float, default=0.95)
     p.add_argument("--min-side", type=int, default=40)
+    p.add_argument("--negatives", default="", help="glob of videos with no emergency vehicle (hard negatives)")
+    p.add_argument("--neg-every", type=float, default=0.5)
     a = p.parse_args()
     cfg = load_config(ROOT / "config.yaml")
     det = YoloDetector(cfg.detector)
@@ -189,7 +208,10 @@ def main() -> int:
     s1 = hand_labelled(a.desktop_data, a.desktop_videos, det, out, a.min_side)
     print(f"hand-labelled done: {dict(out.counts)} skipped {dict(s1)}", flush=True)
     import glob
-    yt = sorted(Path(x) for x in glob.glob(a.youtube))
+    negs = sorted(Path(x) for x in glob.glob(a.negatives)) if a.negatives else []
+    n_neg = known_negative(negs, det, out, a.neg_every)
+    print(f"known-negative frames: {n_neg} from {[v.name for v in negs]}", flush=True)
+    yt = [v for v in sorted(Path(x) for x in glob.glob(a.youtube)) if v not in negs]
     s2 = pseudo_labelled(yt, det, Clip(cfg.classifier, a.probe, a.test_emb), out, a.every, a.lo, a.hi, a.dup, a.min_side)
     (a.out / "data.yaml").write_text(f"path: {a.out}\ntrain: images/train\nval: images/val\n"
                                      f"names:\n  0: vehicle\n  1: emergency_vehicle\n")

@@ -27,6 +27,7 @@ def main() -> int:
     p.add_argument("--batch", type=int, default=16)
     p.add_argument("--device", default="mps", help="mps (Apple GPU), cpu, or 0 for an NVIDIA GPU")
     p.add_argument("--name", default="emergency")
+    p.add_argument("--weights", default="yolo11n.pt", help="start from these weights (e.g. an earlier best.pt)")
     p.add_argument("--export-only", type=Path, help="skip training, export this best.pt")
     a = p.parse_args()
 
@@ -35,13 +36,13 @@ def main() -> int:
     if a.export_only:
         best = a.export_only
     else:
-        model = YOLO("yolo11n.pt")
+        model = YOLO(a.weights)
         model.train(data=str(a.data), epochs=a.epochs, imgsz=a.imgsz, batch=a.batch, device=a.device,
                     project=str(ROOT / "runs"), name=a.name, exist_ok=True, patience=10, workers=4,
                     plots=False, verbose=False)
         best = ROOT / "runs" / a.name / "weights" / "best.pt"
     exported = Path(YOLO(str(best)).export(format="openvino", int8=True, data=str(a.data), imgsz=a.imgsz))
-    dest = ROOT / "models" / "yolo11n_emergency_int8_openvino_model"
+    dest = ROOT / "models" / f"yolo11n_{a.name}_int8_openvino_model"
     if dest.exists():
         shutil.rmtree(dest)
     shutil.move(str(exported), dest)

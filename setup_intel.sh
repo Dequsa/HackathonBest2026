@@ -128,7 +128,7 @@ n_clips=$(ls clips/*.mp4 2>/dev/null | wc -l)
 (( n_clips > 0 )) && ok "$n_clips clips in clips/" || bad "no .mp4 files in clips/"
 for f in models/yolo11n_int8_openvino_model/yolo11n.xml models/yolo11n_int8_openvino_model/yolo11n.bin \
          models/clip_b32/image_encoder.xml models/clip_b32/image_encoder.bin \
-         models/clip_b32/text_embeds.npy models/clip_b32/labels.json config.yaml Dockerfile run.sh; do
+         models/clip_b32/text_embeds.npy models/clip_b32/labels.json \n         models/lightbar_int8_openvino_model/lightbar.xml config.yaml Dockerfile run.sh; do
   [[ -s "$f" ]] && ok "$f" || bad "missing $f (git pull / git lfs?)"
 done
 if [[ -s models/yamnet/yamnet.xml ]]; then
@@ -187,6 +187,7 @@ for d in devs:
 models = {'yolo': 'models/yolo11n_int8_openvino_model/yolo11n.xml', 'clip': 'models/clip_b32/image_encoder.xml'}
 import os
 if os.path.exists('models/yamnet/yamnet.xml'): models['siren'] = 'models/yamnet/yamnet.xml'
+if os.path.exists('models/lightbar_int8_openvino_model/lightbar.xml'): models['lightbar'] = 'models/lightbar_int8_openvino_model/lightbar.xml'
 for name, xml in models.items():
     for d in ('GPU', 'NPU', 'CPU'):  # 'GPU' = default GPU even when listed as GPU.0, GPU.1
         if not any(x.split('.')[0] == d for x in devs): continue
@@ -208,7 +209,7 @@ PY" 2>&1)"
   [[ " $devices " == *" NPU"* ]] || { [[ $HAVE_NPU -eq 1 ]] && warn "host has /dev/accel but OpenVINO sees no NPU in the container"; }
   works() { grep -q "^RESULT $1 $2 ok" <<<"$results"; }
   ms() { grep "^RESULT $1 $2 ok" <<<"$results" | awk '{print $5}'; }
-  for name in yolo clip siren; do
+  for name in yolo clip lightbar siren; do
     grep -q "^RESULT $name " <<<"$results" || continue
     while read -r _ m d st rest; do
       [[ "$st" == ok ]] && ok "$m on $d: ${rest} ms/inference" || warn "$m on $d: fails ($rest)"

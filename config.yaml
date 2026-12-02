@@ -143,7 +143,8 @@ output:
 classifier:
   enabled: true
   red_for_emergency: true
-  high: 0.6                # was 0.5: strict - CLIP must be surer (answer key: wrong-vehicle time 12.7 -> 7.1 s)
+  high: 0.55               # golden middle: 0.5 alerted on wrong cars, 0.6 (strict) cost time to alert
+                           # (answer key, 26 clips: wrong-vehicle 13.9 -> 9.1 s, median TTAL kept 0.92 s; 0.6: 1.57 s)
   low: 0.2
   mid_min_flash_conf: 0.7
   mid_alerts: false        # real clips: the uncertain band was mostly blue cars, sky reflections, lit neighbours
@@ -178,6 +179,12 @@ classifier:
   red_skip_low: false      # skip red pass for 'low' vehicles: OFF, lost red history when CLIP changed its mind (fdny 66->28 %)
   parallel_passes: false   # blue+red passes on two threads: same results; faster on a free desktop CPU, but on the
                            # Intel laptop (2 P-cores, busy with GStreamer) it cost 10-17 % FPS -> off
+  # Second opinion for side-by-side alerts: a CLIP probe trained on our labelled crops (CLIP_trained
+  # branch) from the same embedding, no extra inference. In a frame with 2+ alerts, one the probe rates
+  # below neighbour_probe_max and below another alert loses its box; the frame keeps its alert.
+  neighbour_probe: models/clip_probe.npz
+  neighbour_probe_max: 0.5
+  neighbour_probe_any: true  # compare with every other alert in the frame, not only touching ones
   ema: 0.5                 # weight of the newest p in the per-track running average
   suspect_swing_frac: 0.5  # classify once light swing >= this * flash.min_swing
   show_scores: true        # draw p_emergency next to classified vehicles

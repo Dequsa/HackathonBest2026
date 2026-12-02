@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Where does the Intel laptop lose FPS? Runs one clip through a matrix of pipeline variants
+# (va rows: the explicit iGPU decoder, slower and once hung on the 165U; kept for comparison)
 # (same code, different settings) and a GStreamer per-element latency trace. One table to photograph.
 #
 #   ./profile_intel.sh                                  # clips/pos_uk_police_night.mp4, ~5-8 min
@@ -16,17 +17,17 @@ NAME="$(basename "${CLIP%.mp4}")"
 OUT="$REPO/out/profile_$(date +%Y%m%d_%H%M)"
 mkdir -p "$OUT"
 
-BASE=(--detect-device GPU --clip-device NPU --siren-device CPU)
+BASE=(--detect-device GPU --clip-device NPU --lightbar-device NPU --siren-device CPU)
 VA=(--decode va --nireq 2 --preproc va)
 # name | flags (on top of BASE)
 variants=(
   "ref decodebin3|--decode auto --encoder vah264enc"
-  "  no threads|--decode auto --encoder vah264enc --set classifier.parallel_passes=false"
+  "  no JSON bar|--decode auto --encoder vah264enc --set output.show_json=false"
+  "  no lightbar|--decode auto --encoder vah264enc --set lightbar.enabled=false"
   "  no encode|--decode auto --encoder none"
   "  no callback|--decode auto --encoder none --no-callback"
   "va decode|--decode va --encoder vah264enc"
   "va+nireq2+preva|${VA[*]} --encoder vah264enc"
-  "  no threads|${VA[*]} --encoder vah264enc --set classifier.parallel_passes=false"
   "  no encode|${VA[*]} --encoder none"
   "  no callback|${VA[*]} --encoder none --no-callback"
   "cpu decode|--decode cpu --encoder vah264enc"

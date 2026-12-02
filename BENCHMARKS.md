@@ -1,27 +1,48 @@
 # Benchmarki
 
-YOLO11n · OpenVINO FP16 · 640×640 · laptop prezentacyjny · `benchmark_app -t 15`
+Laptop prezentacyjny: HP EliteBook 840 G11 · Core Ultra 7 165U · 32 GB · Ubuntu · OpenVINO widzi `CPU, GPU, NPU`.
 
-## Co na czym
+## Co na czym (`--devices split`, domyślnie)
 
-| Urządzenie | Zadanie |
+| Układ | Zadanie |
 |---|---|
-| **GPU** | detektor pojazdów (YOLO) |
-| **NPU** | drugi model (np. belki świetlne) |
-| **CPU** | śledzenie, analiza migania, JSON, rysowanie |
+| **iGPU** | dekodowanie H.264 (`decodebin3`, VA-API), YOLO11n INT8 (`gvadetect`), kodowanie (`vah264enc`) |
+| **NPU** | CLIP ViT-B/32 INT8, model belki świateł YOLO11n INT8 (asynchronicznie) |
+| **CPU** | tracker, analiza migania, decyzja, JSONL, nakładka na wideo (`gvapython`), YAMNet |
 
-## Wyniki
+## Cały potok (to raportuje nakładka FPS)
 
-Tryb opóźnienia (`-hint latency`), czyli jedna klatka na raz, jak w naszym potoku:
+Zmierzone na laptopie przed nakładką HUD (commit `3ff836b` i wcześniej):
+
+| Wariant | FPS |
+|---|---|
+| bez naszego callbacku w Pythonie (dekodowanie + YOLO + kodowanie) | ~84 |
+| pełny potok, profil zasilania domyślny | ~17 |
+| pełny potok, profil `performance` (skrypty włączają go same) | ~32 |
+
+Wniosek: wąskim gardłem jest callback w Pythonie na CPU, nie sieci.
+Optymalizacje callbacku nie zmieniają wyników (sprawdza to `scripts/golden.py`).
+
+Nakładka HUD (`src/output/hud.py`) + zapis JSONL: ~1,6 ms/klatkę na desktopie (`scripts/profile_pipeline.py`, 720×1280).
+Do zmierzenia na laptopie: `./bench_intel.sh` (porównuje z `3ff836b`, czyli koszt nakładki).
+
+## Sam detektor (`benchmark_app`)
+
+YOLO11n · OpenVINO **FP16** · 640×640 · `benchmark_app -t 15 -hint latency` (nasz potok używa INT8, więc jest jeszcze szybciej):
 
 | Urządzenie | Opóźnienie | FPS |
 |---|---|---|
 | **GPU** | **5,0 ms** | **185** |
 | NPU | 7,1 ms | 136 |
-| CPU | 120 ms | 46 |
+| CPU | 120 ms | 46 (tryb przepustowości) |
 
-*(CPU zmierzone w trybie przepustowości, w trybie opóźnienia jeszcze nie.)*
+Budżet na klatkę przy 30 FPS to 33 ms; detektor na GPU zajmuje ~5 ms.
 
-Budżet na klatkę przy wideo 30 FPS to 33 ms. Detektor zajmuje ~5 ms, więc to nie on będzie ograniczał FPS.
+## Jak powtórzyć
 
-Powtórzenie pomiarów: `bash scripts/benchmark.sh`
+```bash
+./bench_intel.sh        # stary commit vs teraz: FPS, ms callbacku, czy JSONL identyczny
+./profile_intel.sh      # macierz wariantów (bez kodowania, bez callbacku, bez paska JSON, bez modelu belki, va, cpu)
+benchmark_app -m models/yolo11n_int8_openvino_model/yolo11n.xml -d GPU -hint latency -t 15   # sam detektor
+uv run python scripts/profile_pipeline.py clips/x.mp4 --device CPU   # czasy etapów, dowolny komputer
+```

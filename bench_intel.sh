@@ -1,29 +1,32 @@
 #!/usr/bin/env bash
-# Speed test on the Intel laptop: the code before the speed-ups vs now, same Docker image,
-# same devices (.intel_devices), same clips. Also checks the outputs are identical.
+# Speed test on the Intel laptop: an older commit vs now, same Docker image, same devices
+# (.intel_devices), same clips. Also checks whether the outputs (JSONL) are identical.
+# Default "old" = 3ff836b, the last commit before the video HUD (src/output/hud.py): the HUD only
+# draws, so the JSONL must stay SAME and the FPS column shows what the overlay costs.
 #
 #   ./bench_intel.sh                    # 3 clips x 2 rounds, ~5-10 min; then take a photo of the table
-#   ./bench_intel.sh --old d48d9f5      # other "before" commit
+#   ./bench_intel.sh --old d48d9f5      # other "before" commit (d48d9f5 = before the FPS work;
+#                                       #  its JSONL differs: thresholds were tuned since)
 #   ./bench_intel.sh --rounds 1         # quicker
 #   ./bench_intel.sh clips/a.mp4 ...    # other clips
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$REPO"
-OLD="d48d9f5"   # last commit before the bit-identical speed-ups
+OLD="3ff836b"   # last commit before the video HUD (same decisions as now)
 ROUNDS=2
 clips=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --old) OLD="$2"; shift 2 ;;
     --rounds) ROUNDS="$2"; shift 2 ;;
-    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
     *) clips+=("$1"); shift ;;
   esac
 done
 [[ ${#clips[@]} -gt 0 ]] || clips=(clips/pos_uk_police_night.mp4 clips/pos_uk_catford_police.mp4 clips/pos_pl_koszalin_ambulance.mp4)
 
-# Laptop power mode: "performance" roughly doubled FPS on the Intel laptop (17 -> 35) with the
+# Laptop power mode: "performance" roughly doubled FPS on the Intel laptop (17 -> ~32) with the
 # same results; the Python callback runs on one core and suffers most from power saving.
 if command -v powerprofilesctl >/dev/null && [[ "$(powerprofilesctl get 2>/dev/null)" != "performance" ]]; then
   powerprofilesctl set performance 2>/dev/null && echo "== power profile set to performance"     || echo "== power profile is $(powerprofilesctl get); run: powerprofilesctl set performance"

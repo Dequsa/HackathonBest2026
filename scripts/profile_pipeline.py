@@ -1,5 +1,6 @@
 """Per-stage timing of the dev pipeline: decode -> preprocess -> inference -> postprocess
--> track -> flash -> output -> encode. Run on each machine before optimising anything.
+-> track -> decide (flash x CLIP, lightbar hints) -> output (JSONL + HUD) -> encode.
+Same steps as src/runners/dev.py. Run on each machine before optimising anything.
 
     uv run python scripts/profile_pipeline.py clips/input.mp4 --device CPU --interval 1
 """
@@ -23,10 +24,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.config import load_config  # noqa: E402
 from src.detect.yolo import decode, letterbox  # noqa: E402
 from src.flash import FlashState, analyze_frame, prune  # noqa: E402
-from src.output import JsonlWriter, annotate, build_record  # noqa: E402
+from src.detect.lightbar import open_lightbar_stage  # noqa: E402
+from src.output import JsonlWriter, build_record, make_hud  # noqa: E402
 from src.tracking import IouTracker  # noqa: E402
 
-STAGES = ["decode", "preprocess", "inference", "postprocess", "track", "flash", "output", "encode"]
+# decide = flash analysis x CLIP (EmergencyDecider) + lightbar hints; output = JSONL + video overlay
+STAGES = ["decode", "preprocess", "inference", "postprocess", "track", "decide", "output", "encode"]
 
 
 def profile(video: Path, model_xml: str, device: str, interval: int, max_frames: int, cfg_path: Path) -> dict:
@@ -40,6 +43,14 @@ def profile(video: Path, model_xml: str, device: str, interval: int, max_frames:
     tmp = Path(tempfile.mkdtemp())
     writer = cv2.VideoWriter(str(tmp / "out.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), fps_src, (w, h))
     tracker, state = IouTracker(cfg.tracker, frame_size=(w, h)), FlashState()
+    decider = None
+    if cfg.classifier.enabled:
+        from src.classify.decision import EmergencyDecider
+
+        decider = EmergencyDecider(cfg, fps_src)
+    lightbar, lb_status = open_lightbar_stage(cfg.lightbar)
+    print(lb_status)
+    hud = make_hud(cfg, fps_src, decider, lightbar, detector_device=device)
     t: dict[str, float] = defaultdict(float)
     n_dets = 0
     n = 0
@@ -65,16 +76,27 @@ def profile(video: Path, model_xml: str, device: str, interval: int, max_frames:
                 e = time.perf_counter()
                 boxes, ids = tracker.predict()
             f = time.perf_counter(); t["track"] += f - e
-            result = analyze_frame(frame, boxes, ids, state, fps_src, cfg.flash)
-            prune(state, cfg.tracker.max_missed_frames)
-            g = time.perf_counter(); t["flash"] += g - f
-            jw.write(build_record(result))
-            annotate(frame, result, 0.0, cfg.output.draw_all_tracks)
+            hints = lightbar.hints() if lightbar else None
+            if decider is not None:  # same path as the runners: flash x CLIP + filters
+                result = decider.step(frame, boxes, ids, hints=hints)
+            else:
+                result = analyze_frame(frame, boxes, ids, state, fps_src, cfg.flash, hints=hints,
+                                       lb_cfg=cfg.lightbar if lightbar else None)
+                prune(state, cfg.tracker.max_missed_frames)
+            if lightbar:
+                lightbar.submit(frame, result.all_tracks, n)
+                lightbar.prune(decider.blue_state.tracks if decider is not None else state.tracks)
+            g = time.perf_counter(); t["decide"] += g - f
+            record = build_record(result)
+            jw.write(record)
+            hud.draw(frame, result, record, 0.0, cfg.output.draw_all_tracks)
             i = time.perf_counter(); t["output"] += i - g
             writer.write(frame)
             t["encode"] += time.perf_counter() - i
             n += 1
     total = time.perf_counter() - start
+    if lightbar:
+        lightbar.close()
     cap.release()
     writer.release()
     return {"frames": n, "total": total, "stages": dict(t), "dets_per_inference": n_dets / max(1, -(-n // interval)),

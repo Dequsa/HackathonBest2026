@@ -4,7 +4,7 @@
 # Default "old" = 3ff836b, the last commit before the video HUD (src/output/hud.py): the HUD only
 # draws, so the JSONL must stay SAME and the FPS column shows what the overlay costs.
 #
-#   ./bench_intel.sh                    # 3 clips x 2 rounds, ~5-10 min; then take a photo of the table
+#   ./bench_intel.sh                    # 5 clips (3 x 720p, 2 x 360p) x 2 rounds, ~8-12 min; photo the table
 #   ./bench_intel.sh --old d48d9f5      # other "before" commit (d48d9f5 = before the FPS work;
 #                                       #  its JSONL differs: thresholds were tuned since)
 #   ./bench_intel.sh --rounds 1         # quicker
@@ -24,7 +24,8 @@ while [[ $# -gt 0 ]]; do
     *) clips+=("$1"); shift ;;
   esac
 done
-[[ ${#clips[@]} -gt 0 ]] || clips=(clips/pos_uk_police_night.mp4 clips/pos_uk_catford_police.mp4 clips/pos_pl_koszalin_ambulance.mp4)
+[[ ${#clips[@]} -gt 0 ]] || clips=(clips/pos_uk_police_night.mp4 clips/pos_uk_catford_police.mp4 clips/pos_pl_koszalin_ambulance.mp4
+  clips/pos_uk_catford_police_360p.mp4 clips/pos_pl_koszalin_ambulance_360p.mp4)  # 360p: same clips, lighter (FPS contrast)
 
 # Laptop power mode: "performance" roughly doubled FPS on the Intel laptop (17 -> ~32) with the
 # same results; the Python callback runs on one core and suffers most from power saving.

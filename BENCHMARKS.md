@@ -26,6 +26,10 @@ Optymalizacje callbacku nie zmieniają wyników (sprawdza to `scripts/golden.py`
 Nakładka HUD (`src/output/hud.py`) + zapis JSONL: ~1,6 ms/klatkę na desktopie (`scripts/profile_pipeline.py`, 720×1280).
 Do zmierzenia na laptopie: `./bench_intel.sh` (porównuje z `3ff836b`, czyli koszt nakładki).
 
+Klipy 360p (`clips/*_360p.mp4`: koszalin, catford zmniejszone z 720×1280 do 360×640) pokazują, jak FPS
+zależy od rozdzielczości. Wykrywanie na nich jest takie samo albo lepsze (dev runner: koszalin pierwszy alarm
+w klatce 30 zamiast 67, catford 684 zamiast 640 klatek z alarmem).
+
 ## Sam detektor (`benchmark_app`)
 
 YOLO11n · OpenVINO **FP16** · 640×640 · `benchmark_app -t 15 -hint latency` (nasz potok używa INT8, więc jest jeszcze szybciej):

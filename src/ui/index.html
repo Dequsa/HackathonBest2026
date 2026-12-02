@@ -19,9 +19,9 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:24p
 .stage{position:relative;padding:0;overflow:hidden;aspect-ratio:16/9;display:grid;place-items:center;
   transition:box-shadow .25s,border-color .25s}
 .stage.alert{border-color:var(--red);box-shadow:0 0 0 1px var(--red),0 0 40px rgba(255,69,58,.35)}
-.stage img{width:100%;height:100%;object-fit:contain;display:none;background:#000}
+.stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:none;background:#000}
 .empty{color:var(--mut);text-align:center}
-.badge{position:absolute;top:14px;right:14px;padding:6px 12px;border-radius:999px;font-weight:600;font-size:12px;
+.badge{position:absolute;bottom:14px;right:14px;padding:6px 12px;border-radius:999px;font-weight:600;font-size:12px;
   letter-spacing:.6px;background:rgba(18,23,34,.8);backdrop-filter:blur(8px);border:1px solid var(--line);display:none}
 .badge.on{background:var(--red);border-color:var(--red);color:#fff;animation:pulse 1s infinite}
 @keyframes pulse{50%{opacity:.65}}
@@ -91,7 +91,7 @@ pre{margin:0;max-height:220px;overflow:auto;font:11.5px/1.5 ui-monospace,SFMono-
 <script>
 const $=id=>document.getElementById(id);
 const api=(p,o)=>fetch(p,o).then(r=>r.json());
-let streaming=false;
+let streaming=false, noImgSince=0;
 
 async function loadClips(sel){
   const {clips}=await api('/api/clips');
@@ -101,7 +101,7 @@ async function loadClips(sel){
 $('go').onclick=async()=>{
   $('err').textContent='';
   await api('/api/run',{method:'POST',body:JSON.stringify({clip:$('clip').value,realtime:$('rt').checked})});
-  if(!streaming){$('video').src='/stream';streaming=true}
+  $('video').src='/stream?t='+Date.now();streaming=true  // fresh URL: a stale MJPEG connection shows nothing
   $('video').style.display='block';$('empty').style.display='none';$('badge').style.display='block';
 };
 $('stop').onclick=()=>api('/api/stop',{method:'POST'});
@@ -129,8 +129,14 @@ async function poll(){
     const s=await api('/api/state');
     $('status').textContent=s.status+(s.clip?' · '+s.clip:'');
     if(s.status!=='idle'){
-      if(!streaming){$('video').src='/stream';streaming=true;
+      if(!streaming){$('video').src='/stream?t='+Date.now();streaming=true;
         $('video').style.display='block';$('empty').style.display='none';$('badge').style.display='block'}
+      // Watchdog: frames exist but the <img> shows none for 2 s (stream opened while the models
+      // were still loading) -> reconnect.
+      if(s.frame>0 && $('video').naturalWidth===0){
+        if(!noImgSince) noImgSince=Date.now();
+        else if(Date.now()-noImgSince>2000){$('video').src='/stream?t='+Date.now();noImgSince=0}
+      } else noImgSince=0;
       const on=s.emergency_active;
       $('stage').classList.toggle('alert',on);
       $('badge').classList.toggle('on',on);

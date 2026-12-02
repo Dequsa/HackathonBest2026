@@ -155,17 +155,20 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=f")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            last = None
+            last, sent_at = None, 0.0
             try:
                 while True:
                     j = app.job
                     jpeg = j.jpeg if j else b""
-                    if jpeg and jpeg is not last:
-                        last = jpeg
+                    now = time.perf_counter()
+                    # New frame, or the same one again every 0.5 s: browsers show an MJPEG part only
+                    # once the next one starts, so a finished clip would otherwise go blank.
+                    if jpeg and (jpeg is not last or now - sent_at > 0.5):
+                        last, sent_at = jpeg, now
                         self.wfile.write(b"--f\r\nContent-Type: image/jpeg\r\nContent-Length: "
                                          + str(len(jpeg)).encode() + b"\r\n\r\n" + jpeg + b"\r\n")
                     time.sleep(0.03)
-            except (BrokenPipeError, ConnectionResetError):
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass
 
         def do_POST(self) -> None:

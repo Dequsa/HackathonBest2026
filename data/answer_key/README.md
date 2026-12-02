@@ -6,7 +6,7 @@ or off), so a change can be scored on **"is the alert on the RIGHT vehicle?"**, 
 
 - `crops.csv`: every vehicle track the pipeline sees, sampled every 0.5 s: clip, track, frame,
   time, box (x0,y0,x1,y1, original-frame pixels). Made with `scripts/probe_extract.py --out out/answer_key`.
-- `labels.csv`: one label per row of `crops.csv`: `emergency` (262), `not` (2351), `unsure` (43).
+- `labels.csv`: one label per row of `crops.csv`: `emergency` (260), `not` (2105), `unsure` (41).
   Pre-labelled by grouping similar crops (`scripts/probe_embed.py`, `scripts/probe_label.py`),
   then checked by hand on the review page. Every vehicle in a `neg_` clip is `not`.
 

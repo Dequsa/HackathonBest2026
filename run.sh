@@ -52,6 +52,10 @@ if [[ "$(uname -s)" == "Linux" ]]; then
   done
 fi
 
+# GStreamer tracing for profiling (profile_intel.sh sets these): pass them into the container
+for v in GST_TRACERS GST_DEBUG GST_DEBUG_FILE; do
+  if [[ -n "${!v:-}" ]]; then opts+=(-e "$v=${!v}"); fi
+done
 rm -f "$out_dir/clip_annotated.mp4" "$out_dir/clip.jsonl"
 rc=0
 docker run "${opts[@]}" "$IMAGE" /input/clip.mp4 --out /output ${args[@]+"${args[@]}"} || rc=$?

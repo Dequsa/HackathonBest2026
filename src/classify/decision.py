@@ -69,11 +69,33 @@ def decide_vehicle(
     return None
 
 
+def emergency_scores(boxes: Sequence[Box], track_ids: Sequence[int], det_boxes: Sequence[Box],
+                     det_classes: Sequence[int], det_scores: Sequence[float], emergency_class: int,
+                     vehicle_is_zero: bool = True, min_score: float = 0.0) -> dict[int, float]:
+    """Per tracked vehicle, the detector's emergency score this frame: its confidence if it was
+    detected as the emergency class, 0 if detected as another vehicle class. Tracks the detector
+    didn't see this frame (coasting) get no score. Matched tracks carry the detection's box."""
+    by_box = {tuple(b): (c, s) for b, c, s in zip(det_boxes, det_classes, det_scores)}
+    out: dict[int, float] = {}
+    for b, tid in zip(boxes, track_ids):
+        hit = by_box.get(tuple(b))
+        if hit is None:
+            continue
+        if hit[0] == emergency_class:
+            if hit[1] >= min_score:
+                out[tid] = float(hit[1])
+        elif vehicle_is_zero:
+            out[tid] = 0.0
+    return out
+
+
 class EmergencyDecider:
     """Drop-in replacement for analyze_frame + prune when classifier.enabled is true."""
 
     def __init__(self, cfg: Config, fps: float, classifier: Classifier | None = None) -> None:
-        if classifier is None:
+        if classifier is None and cfg.classifier.source == "detector":
+            classifier = None  # the detector supplies p_emergency; CLIP is never loaded
+        elif classifier is None:
             from src.classify.clip import EmergencyClassifier
 
             classifier = EmergencyClassifier(cfg.classifier)
@@ -84,6 +106,7 @@ class EmergencyDecider:
         self.blue_state = FlashState()
         self.red_state = FlashState() if self.cc.red_for_emergency else None
         self.p: dict[int, float] = {}
+        self.p_clip: dict[int, float] = {}  # source "both": CLIP's smoothed score, used as a veto
         self.reads: dict[int, int] = {}  # CLIP reads per track
         self.last_cls: dict[int, int] = {}
         self.frame_idx = 0
@@ -92,8 +115,11 @@ class EmergencyDecider:
         self._last_tracks: list[VehicleResult] = []
 
     def step(self, frame: np.ndarray, boxes: Sequence[Box], track_ids: Sequence[int],
-             siren: bool = False) -> FrameResult:
-        """`siren`: heard on the audio track this frame; lowers the bar for flashing vehicles."""
+             siren: bool = False, det_scores: dict[int, float] | None = None) -> FrameResult:
+        """`siren`: heard on the audio track this frame; lowers the bar for flashing vehicles.
+        `det_scores`: per track, the detector's emergency score (classifier.source: detector)."""
+        if self.cc.source in ("detector", "both") and det_scores:
+            self._store(list(det_scores), list(det_scores.values()))
         max_missed = self.cfg.tracker.max_missed_frames
         blue = analyze_frame(frame, boxes, track_ids, self.blue_state, self.fps, self.blue_cfg, siren=siren)
         prune(self.blue_state, max_missed)
@@ -315,6 +341,8 @@ class EmergencyDecider:
     def _classify_suspects(
         self, frame: np.ndarray, tracks: list[VehicleResult], red_by_id: dict[int, VehicleResult]
     ) -> None:
+        if self.clf is None:  # classifier.source: detector
+            return
         min_swing = self.cc.suspect_swing_frac * self.cfg.flash.min_swing
         todo: list[VehicleResult] = []
         for v in tracks:
@@ -333,7 +361,7 @@ class EmergencyDecider:
             if not self.clf.ready(job):
                 return  # still running: don't queue more, look again next frame
             self._job = None
-            self._store(tids, self.clf.collect(job))
+            self._store(tids, self.clf.collect(job), clip=True)
         if not todo:
             return
         for v in todo:
@@ -341,19 +369,26 @@ class EmergencyDecider:
         if use_async:
             self._job = ([v.track_id for v in todo], self.clf.submit(frame, [v.box for v in todo]))
         else:
-            self._store([v.track_id for v in todo], self.clf(frame, [v.box for v in todo]))
+            self._store([v.track_id for v in todo], self.clf(frame, [v.box for v in todo]), clip=True)
 
-    def _store(self, tids: list[int], ps: list[float | None]) -> None:
+    def _store(self, tids: list[int], ps: list[float | None], clip: bool = False) -> None:
+        target = self.p_clip if (clip and self.cc.source == "both") else self.p
         for tid, p in zip(tids, ps):
             if p is None:
                 continue
-            old = self.p.get(tid)
-            self.p[tid] = p if old is None else self.cc.ema * p + (1 - self.cc.ema) * old
+            old = target.get(tid)
+            target[tid] = p if old is None else self.cc.ema * p + (1 - self.cc.ema) * old
             self.reads[tid] = self.reads.get(tid, 0) + 1
 
     def p_emergency(self, track_id: int) -> float | None:
         """Smoothed CLIP score of the track, or None if not classified yet."""
         p = self.p.get(track_id)
+        if self.cc.source == "both":
+            pc = self.p_clip.get(track_id)
+            if self.cc.both_mode == "agree":  # both must say emergency; nothing until CLIP has looked
+                return None if (pc is None or p is None) else min(p, pc)
+            if pc is not None and pc < self.cc.clip_veto:  # CLIP: clearly not an emergency vehicle
+                return pc if p is None else min(p, pc)
         if p is not None and self.cc.min_reads_high > 1 and self.reads.get(track_id, 0) < self.cc.min_reads_high:
             p = min(p, self.cc.high - 1e-3)  # one read is not enough for 'high' (one-off spikes)
         return p

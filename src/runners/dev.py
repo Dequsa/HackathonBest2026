@@ -13,6 +13,7 @@ from pathlib import Path
 import cv2
 
 from src.audio.listener import open_siren_listener
+from src.classify.decision import emergency_scores
 from src.config import load_config
 from src.detect.yolo import YoloDetector
 from src.flash import FlashState, analyze_frame, prune
@@ -68,8 +69,13 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
             ok, frame = cap.read()
             if not ok:
                 break
+            det_scores = None
             if idx % det_cfg.inference_interval == 0:
-                boxes, ids = tracker.update([d.box for d in detector(frame)])
+                dets = detector(frame)
+                boxes, ids = tracker.update([d.box for d in dets])
+                if cfg.classifier.source in ("detector", "both"):
+                    det_scores = emergency_scores(boxes, ids, [d.box for d in dets], [d.class_id for d in dets],
+                                                  [d.score for d in dets], det_cfg.emergency_class, det_cfg.vehicle_is_zero, det_cfg.emergency_min_score)
             else:
                 boxes, ids = tracker.predict()
 
@@ -79,7 +85,7 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
 
             # Exactly one analysis per frame: the classifier path runs its own (blue and red).
             if decider is not None:
-                result = decider.step(frame, boxes, ids, siren=siren)
+                result = decider.step(frame, boxes, ids, siren=siren, det_scores=det_scores)
             else:
                 result = analyze_frame(frame, boxes, ids, state, src_fps, cfg.flash, siren=siren)
                 prune(state, cfg.tracker.max_missed_frames)

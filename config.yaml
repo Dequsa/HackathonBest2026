@@ -8,6 +8,10 @@ detector:
   nms_iou: 0.5
   class_ids: [2, 5, 7]     # COCO: car, bus, truck
   inference_interval: 1    # run detector every N frames (tracker fills the gaps)
+  emergency_class: -1      # id of the "emergency_vehicle" class in a fine-tuned detector; -1 = COCO model
+  emergency_label: emergency_vehicle
+  vehicle_is_zero: true    # fine-tuned detector: a "vehicle" box counts as emergency score 0 (false: no evidence)
+  emergency_min_score: 0.0 # fine-tuned detector: weaker emergency boxes count as no evidence
 
 tracker:
   iou_match: 0.2          # 0.3 lost vehicles that grow fast as they pass close
@@ -142,6 +146,9 @@ output:
 #   not classified   -> only if unknown_alerts: blue flashing (box too small / not suspected yet)
 classifier:
   enabled: true
+  source: clip             # clip | detector (fine-tuned YOLO's score, no CLIP) | both (detector decides, CLIP can veto)
+  clip_veto: 0.2           # source both: CLIP below this = clearly not emergency -> no alert
+  both_mode: veto          # source both: veto (fast) | agree (detector AND CLIP must say emergency)
   probe: ""                # "" = zero-shot prompts; models/clip_probe.npz = classifier trained on our labelled crops
   red_for_emergency: true
   high: 0.5

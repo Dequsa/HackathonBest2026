@@ -44,7 +44,6 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from eval_clips import cached_boxes  # noqa: E402
 from src.classify.clip import square_crop  # noqa: E402
 from src.config import Config, load_config  # noqa: E402
-from src.scenecut import SceneCut  # noqa: E402
 from src.tracking import IouTracker  # noqa: E402
 
 CROP = 224          # CLIP input size
@@ -67,7 +66,7 @@ def run_clip(clip: Path, cfg: Config, out: Path, every_s: float, max_per_track: 
     cap = cv2.VideoCapture(str(clip))
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     w, h = int(cap.get(3)), int(cap.get(4))
-    tracker, cuts = IouTracker(cfg.tracker, frame_size=(w, h)), SceneCut(cfg.tracker)
+    tracker = IouTracker(cfg.tracker, frame_size=(w, h))
     decider = None
     if pipeline and cfg.classifier.enabled:
         from src.classify.decision import EmergencyDecider
@@ -80,7 +79,7 @@ def run_clip(clip: Path, cfg: Config, out: Path, every_s: float, max_per_track: 
         ok, frame = cap.read()
         if not ok:
             break
-        boxes, ids = tracker.update(dets, cut=cuts.step(frame))
+        boxes, ids = tracker.update(dets)
         flagged: set[int] = set()
         if decider is not None:
             flagged = {v.track_id for v in decider.step(frame, boxes, ids).vehicles}

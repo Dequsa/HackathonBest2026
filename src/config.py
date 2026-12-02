@@ -18,6 +18,14 @@ class DetectorConfig:
     nms_iou: float = 0.5
     class_ids: tuple[int, ...] = (2, 5, 7)
     inference_interval: int = 1
+    # Class id (and DL Streamer label) of a detector trained with an emergency-vehicle class
+    # (scripts/yolo_dataset.py + yolo_train.py). -1 / "" = plain COCO detector.
+    emergency_class: int = -1
+    emergency_label: str = "emergency_vehicle"
+    # (a) True: a box detected as a plain vehicle counts as emergency score 0; False: as no
+    # evidence (the track keeps its score). (b) emergency detections below this count as no evidence.
+    vehicle_is_zero: bool = True
+    emergency_min_score: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -128,6 +136,15 @@ class ClassifierConfig:
     enabled: bool = False  # gate alerts on p_emergency (src/classify/decision.py)
     # Trained linear probe on the CLIP embedding (scripts/probe_train.py). "" = zero-shot prompts.
     probe: str = ""
+    # Where p_emergency comes from: "clip" (CLIP on suspect vehicles) or "detector" (the
+    # emergency_vehicle class score of a fine-tuned detector, every frame; CLIP never runs).
+    source: str = "clip"
+    # source "both": the detector's score decides, but CLIP (on suspect vehicles, as with "clip")
+    # vetoes a vehicle it rates below this ("clearly not an emergency vehicle").
+    clip_veto: float = 0.2
+    # source "both": "veto" = detector decides unless CLIP says clearly not; "agree" = no alert
+    # until CLIP has also looked, then the lower of the two scores counts (precision first).
+    both_mode: str = "veto"
     red_for_emergency: bool = True  # also accept red flashing when p_emergency >= high
     high: float = 0.5  # p >= high: emergency vehicle -> blue or red flashing alerts
     low: float = 0.2  # p < low: not an emergency vehicle -> no alert

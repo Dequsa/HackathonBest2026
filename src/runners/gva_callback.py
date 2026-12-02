@@ -34,7 +34,7 @@ from src.fps import FpsMeter  # noqa: E402
 from src.output import JsonlWriter, annotate, build_record  # noqa: E402
 from src.tracking import IouTracker  # noqa: E402
 
-VEHICLE_LABELS = {"car", "bus", "truck"}
+VEHICLE_LABELS = {"car", "bus", "truck", "vehicle", "emergency_vehicle"}  # COCO + fine-tuned detector
 
 
 def _apply_overrides(cfg, overrides: dict):
@@ -90,12 +90,20 @@ class EmergencyCallback:
 
     def _vehicles(self, frame) -> tuple[list[tuple[int, int, int, int]], list[int]]:
         boxes, ids = [], []
+        self._em = {}  # box -> emergency score this frame (fine-tuned detector)
         for roi in frame.regions():
             if not self._is_vehicle(roi):
                 continue
             r = roi.rect()
-            boxes.append((int(r.x), int(r.y), int(r.x + r.w), int(r.y + r.h)))
+            box = (int(r.x), int(r.y), int(r.x + r.w), int(r.y + r.h))
+            boxes.append(box)
             ids.append(roi.object_id() or id(roi))
+            dc = self.cfg.detector
+            if (roi.label() or "") == dc.emergency_label:
+                if float(roi.confidence()) >= dc.emergency_min_score:
+                    self._em[box] = float(roi.confidence())
+            elif dc.vehicle_is_zero:
+                self._em[box] = 0.0
         return boxes, ids
 
     def process_frame(self, frame) -> bool:  # frame: gstgva.VideoFrame
@@ -112,7 +120,10 @@ class EmergencyCallback:
             bgr = cv2.cvtColor(data, cv2.COLOR_BGRA2BGR)
             t1 = time.perf_counter()
             if self.decider is not None:
-                result = self.decider.step(bgr, boxes, ids, siren=siren)
+                det_scores = None
+                if self.cfg.classifier.source in ("detector", "both"):  # matched tracks carry the detection's box
+                    det_scores = {t: self._em[tuple(b)] for b, t in zip(boxes, ids) if tuple(b) in self._em}
+                result = self.decider.step(bgr, boxes, ids, siren=siren, det_scores=det_scores)
             else:
                 result = analyze_frame(bgr, boxes, ids, self.state, self.fps, self.cfg.flash, siren=siren)
                 prune(self.state, self.cfg.tracker.max_missed_frames)

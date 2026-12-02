@@ -40,3 +40,12 @@ def test_queues_split_the_pipeline_into_threads() -> None:
     without = build_pipeline(*args, queues=False).split(" ! ")
     assert with_q.count("queue") == 3 and "queue" not in without
     assert with_q.index("queue") < with_q.index(next(e for e in with_q if e.startswith("gvadetect")))
+
+
+def test_presets_put_the_lightbar_model_on_a_device() -> None:
+    from src.runners.dls import LIGHTBAR_PRESET
+
+    assert LIGHTBAR_PRESET == {"split": "NPU", "gpu": "GPU", "cpu": "CPU", "config": None}
+    p = build_pipeline(Path("a.mp4"), Path("out"), CFG, 30.0, lightbar_device="NPU")
+    assert '"lightbar.device": "NPU"' in p
+    assert "lightbar.device" not in build_pipeline(Path("a.mp4"), Path("out"), CFG, 30.0)

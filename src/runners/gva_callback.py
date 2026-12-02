@@ -67,6 +67,11 @@ class EmergencyCallback:
 
             self.decider = EmergencyDecider(self.cfg, self.fps)
 
+        from src.detect.lightbar import open_lightbar_stage  # noqa: E402  (assist model, NPU)
+
+        self.lightbar, lb_status = open_lightbar_stage(self.cfg.lightbar)
+        print(lb_status, flush=True)
+
         self.listener = None
         if video:
             from src.audio.listener import open_siren_listener
@@ -111,11 +116,17 @@ class EmergencyCallback:
 
             bgr = cv2.cvtColor(data, cv2.COLOR_BGRA2BGR)
             t1 = time.perf_counter()
+            hints = self.lightbar.hints() if self.lightbar else None
             if self.decider is not None:
-                result = self.decider.step(bgr, boxes, ids, siren=siren)
+                result = self.decider.step(bgr, boxes, ids, siren=siren, hints=hints)
             else:
-                result = analyze_frame(bgr, boxes, ids, self.state, self.fps, self.cfg.flash, siren=siren)
+                result = analyze_frame(bgr, boxes, ids, self.state, self.fps, self.cfg.flash, siren=siren,
+                                       hints=hints, lb_cfg=self.cfg.lightbar if self.lightbar else None)
                 prune(self.state, self.cfg.tracker.max_missed_frames)
+            if self.lightbar:  # async on the NPU, answers arrive a frame or two later
+                self.lightbar.submit(bgr, result.all_tracks, self.idx)
+                self.lightbar.prune(self.decider.blue_state.tracks if self.decider is not None
+                                    else self.state.tracks)
             t2 = time.perf_counter()
             self.writer.write(build_record(result))
 
@@ -146,5 +157,7 @@ class EmergencyCallback:
 
     def __del__(self) -> None:
         self.writer.close()
+        if getattr(self, "lightbar", None):
+            self.lightbar.close()
         if self.listener:
             self.listener.close()

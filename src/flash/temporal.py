@@ -60,11 +60,15 @@ def decide(
     fps: float,
     cfg: FlashConfig,
     siren: bool = False,
+    min_cycles_cap: float | None = None,
 ) -> FlashVerdict:
     """Flashing verdict for one track. `siren` (heard on the audio track) lowers the
-    required cycle count and adds a confidence bonus; it cannot make a still light flash."""
+    required cycle count and adds a confidence bonus; it cannot make a still light flash.
+    `min_cycles_cap` lowers it too (a lightbar the model is sure of); it never raises it."""
     n = len(scores)
     min_cycles = min(cfg.min_cycles, cfg.siren_min_cycles) if siren else cfg.min_cycles
+    if min_cycles_cap is not None:
+        min_cycles = min(min_cycles, min_cycles_cap)
     if n < cfg.min_samples:
         return FlashVerdict(False, 0.0, 0.0, 0.0, 0.0, 0.0)
 

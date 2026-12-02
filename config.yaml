@@ -222,3 +222,31 @@ classifier:
     - a photo of a passenger minibus
     - a photo of a white van at night
     - a photo of a black van
+
+lightbar:
+  # Lightbar detector on vehicle crops (YOLO11n trained on our clips, INT8, static 224x224 for
+  # the NPU). ASSIST ONLY: never vetoes or drops an alert. It runs async on suspicious tracks and
+  # (1) gives a tighter lightbar_box_2d, (2) lets a sure lightbar alert after fewer flash cycles,
+  # (3) vouches for a flashing vehicle CLIP can't judge (small / dark boxes at night).
+  enabled: true
+  model_xml: models/lightbar_int8_openvino_model/lightbar.xml
+  device: NPU                # falls back to CPU when there is no NPU (macOS, dev laptops)
+  input_size: 224
+  conf_threshold: 0.3
+  cache_dir: models/ov_cache
+  jobs: 2
+  crop_extend_up_frac: 0.2   # same crop geometry as in training
+  crop_margin_frac: 0.05
+  candidate_min_swing: 0.02  # only tracks whose lights already swing a bit
+  every_n_frames: 5          # per track
+  hint_ttl_s: 1.0
+  fast_min_score: 0.6        # lightbar this sure -> alert after fast_min_cycles flash cycles
+  fast_min_cycles: 1
+  fusion_weight: 0.3         # confidence = max(flash, blend): can only go up
+  no_lightbar_penalty: 0.0   # keep 0: the model must not lower a flashing vehicle (weak at night)
+  min_checks_for_penalty: 2
+  prefer_model_box: true     # lightbar_box_2d from the model when it has one
+  vouch_unknown: true        # CLIP p unknown (tiny / dark box) + lightbar seen -> alert on blue flash
+  vouch_mid: true            # CLIP 'mid' + lightbar seen -> alert on blue flash
+  vouch_min_score: 0.5
+  vouch_min_hits: 2          # model saw the lightbar on this track at least this many times

@@ -12,20 +12,25 @@ classifier.interval_frames frames; p_emergency is smoothed per track. Per vehicl
   p unknown (None)   -> blue only, as without the classifier (box too small / not suspect yet)
 
 confidence = flash confidence x p (flash confidence alone when p is unknown).
+
+Lightbar model (optional, assist only): when CLIP cannot judge a flashing vehicle (p unknown,
+e.g. a small or dark box at night, or 'mid'), a lightbar the model has seen on it repeatedly
+vouches for it (lightbar.vouch_unknown / vouch_mid). It never removes an alert.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
 import cv2
 import numpy as np
 
-from src.config import ClassifierConfig, Config
+from src.config import ClassifierConfig, Config, LightbarConfig
 from src.flash import FlashState, FrameResult, VehicleResult, analyze_frame, prune
 from src.flash.color import Box, emergency_color_mask, roof_band, scene_brightness
+from src.flash.lightbar import LightbarHint, fresh, vouches
 
 Classifier = Callable[[np.ndarray, list[Box]], list[float | None]]
 
@@ -51,13 +56,20 @@ def tier(p: float | None, cc: ClassifierConfig) -> str | None:
 
 
 def decide_vehicle(
-    p: float | None, blue: VehicleResult, red: VehicleResult | None, cc: ClassifierConfig
+    p: float | None, blue: VehicleResult, red: VehicleResult | None, cc: ClassifierConfig,
+    hint: LightbarHint | None = None, lb: LightbarConfig | None = None,
 ) -> VehicleResult | None:
-    """Reported vehicle (with combined confidence), or None if it must not raise an alert."""
+    """Reported vehicle (with combined confidence), or None if it must not raise an alert.
+    `hint`/`lb`: the lightbar model may vouch for a blue-flashing vehicle CLIP can't judge."""
     t = tier(p, cc)
+    vouched = lb is not None and vouches(hint, lb) and blue.active
     if t is None:  # not classified (too small / not suspect yet)
-        return blue if (cc.unknown_alerts and blue.active) else None
+        if blue.active and (cc.unknown_alerts or (vouched and lb.vouch_unknown)):
+            return blue
+        return None
     assert p is not None
+    if t == "mid" and not cc.mid_alerts and vouched and lb.vouch_mid:
+        return replace(blue, confidence=float(np.clip(blue.confidence * max(p, hint.score), 0.0, 1.0)))
     if t == "low" or (t == "mid" and not cc.mid_alerts):
         return None
     if t == "high":
@@ -105,9 +117,11 @@ class EmergencyDecider:
         self._last_tracks: list[VehicleResult] = []
 
     def step(self, frame: np.ndarray, boxes: Sequence[Box], track_ids: Sequence[int],
-             siren: bool = False) -> FrameResult:
-        """`siren`: heard on the audio track this frame; lowers the bar for flashing vehicles."""
+             siren: bool = False, hints: Mapping[int, LightbarHint] | None = None) -> FrameResult:
+        """`siren`: heard on the audio track this frame; lowers the bar for flashing vehicles.
+        `hints`: lightbar-model answers per track (src/detect/lightbar.py), assist only."""
         max_missed = self.cfg.tracker.max_missed_frames
+        lb = self.cfg.lightbar if hints is not None else None
         scene = scene_brightness(frame)  # once per frame, shared by both passes
         shared: dict = {}  # roof crops and bright masks, identical for both passes
         red_future = None
@@ -116,14 +130,13 @@ class EmergencyDecider:
             # Red only matters for vehicles CLIP may rate 'high': skip the ones already rated low
             skip = {t for t in track_ids if tier(self.p.get(t), self.cc) == "low"} if self.cc.red_skip_low else set()
             red_args = (frame, boxes, track_ids, self.red_state, self.fps, self.red_cfg)
+            red_kw = dict(siren=siren, skip_ids=skip, scene_bright=scene, shared=shared, hints=hints, lb_cfg=lb)
             if self._pool is not None:  # red pass on a second thread: own state, OpenCV releases the GIL
-                red_future = self._pool.submit(analyze_frame, *red_args, siren=siren, skip_ids=skip,
-                                               scene_bright=scene, shared=shared)
+                red_future = self._pool.submit(analyze_frame, *red_args, **red_kw)
             else:
-                red_future = _Done(analyze_frame(*red_args, siren=siren, skip_ids=skip, scene_bright=scene,
-                                                 shared=shared))
+                red_future = _Done(analyze_frame(*red_args, **red_kw))
         blue = analyze_frame(frame, boxes, track_ids, self.blue_state, self.fps, self.blue_cfg, siren=siren,
-                             scene_bright=scene, shared=shared)
+                             scene_bright=scene, shared=shared, hints=hints, lb_cfg=lb)
         prune(self.blue_state, max_missed)
         if red_future is not None:
             red = red_future.result()
@@ -133,20 +146,31 @@ class EmergencyDecider:
         self._classify_suspects(frame, blue.all_tracks, red_by_id)
 
         reported = []
+        idx = self.blue_state.frame_idx - 1  # analyze_frame already advanced it
+        vouched: set[int] = set()  # alerts that exist only because the lightbar model vouched
         for v in blue.all_tracks:
-            d = decide_vehicle(self.p_emergency(v.track_id), v, red_by_id.get(v.track_id), self.cc)
-            if d is not None:
-                reported.append(d)
-        if self.cc.hold_needs_light:
-            # alert_hold_s bridges short gaps between flashes, but only while a light is still
-            # seen on the vehicle: a reflection that faded must not stay flagged for a second.
-            reported = [v for v in reported if v.source or v.lightbar_box is not None]
-        reported = self._drop_lit_neighbours(reported)
-        reported = self._resolve_nested(reported, blue.all_tracks)
-        reported = self._drop_borrowed_lightbars(reported)
-        reported = self._drop_reflections(reported, blue.all_tracks)
-        reported = self._suppress_next_to_dominant(reported)
-        reported = self._drop_spill_from_unseen_source(frame, reported, boxes)
+            hint = fresh(hints.get(v.track_id), idx, self.fps, lb) if (hints and lb) else None
+            p = self.p_emergency(v.track_id)
+            red_v = red_by_id.get(v.track_id)
+            d = decide_vehicle(p, v, red_v, self.cc, hint, lb)
+            if d is None:
+                continue
+            reported.append(d)
+            if hint is not None and decide_vehicle(p, v, red_v, self.cc) is None:
+                vouched.add(v.track_id)
+        own = self._filter(frame, [v for v in reported if v.track_id not in vouched], blue.all_tracks, boxes)
+        if vouched:
+            # Assist only: a vouched vehicle may add itself but never change the other alerts,
+            # now or later. It goes through the same filters, is dropped next to a regular alert
+            # (spill), and the filters' memory (spill marks, held for spill_hold_s) is restored
+            # afterwards, so judging it early can't block the vehicle once CLIP is sure of it.
+            memory = dict(self.spill_frame)
+            extra = [v for v in self._filter(frame, own + [v for v in reported if v.track_id in vouched],
+                                             blue.all_tracks, boxes)
+                     if v.track_id in vouched and not any(self._touching(v.box, o.box) for o in own)]
+            self.spill_frame = memory
+            own = own + extra
+        reported = own
 
         live = set(self.blue_state.tracks)
         for cache in (self.p, self.reads, self.spill_frame, self.last_cls):
@@ -155,6 +179,25 @@ class EmergencyDecider:
         self.frame_idx += 1
         self._last_tracks = blue.all_tracks
         return FrameResult(bool(reported), reported, blue.all_tracks, siren)
+
+    def _filter(self, frame: np.ndarray, reported: list[VehicleResult], tracks: list[VehicleResult],
+                boxes: Sequence[Box]) -> list[VehicleResult]:
+        """The false-alarm filters, in order, over the alerts of this frame."""
+        if self.cc.hold_needs_light:
+            # alert_hold_s bridges short gaps between flashes, but only while a light is still
+            # seen on the vehicle: a reflection that faded must not stay flagged for a second.
+            reported = [v for v in reported if v.source or v.lightbar_box is not None]
+        reported = self._drop_lit_neighbours(reported)
+        reported = self._resolve_nested(reported, tracks)
+        reported = self._drop_borrowed_lightbars(reported)
+        reported = self._drop_reflections(reported, tracks)
+        reported = self._suppress_next_to_dominant(reported)
+        return self._drop_spill_from_unseen_source(frame, reported, boxes)
+
+    def _touching(self, a: Box, b: Box) -> bool:
+        """Boxes overlap or lie within dominant_gap x the wider box's width."""
+        m = self.cc.dominant_gap * max(b[2] - b[0], a[2] - a[0])
+        return a[0] < b[2] + m and a[2] > b[0] - m and a[1] < b[3] + m and a[3] > b[1] - m
 
     def _drop_lit_neighbours(self, reported: list[VehicleResult]) -> list[VehicleResult]:
         """An emergency vehicle's lights spill onto the cars around it. When a vehicle rated

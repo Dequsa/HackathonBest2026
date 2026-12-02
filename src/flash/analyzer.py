@@ -8,13 +8,14 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field, replace
-from typing import Sequence
+from typing import Mapping, Sequence
 
 import cv2
 import numpy as np
 
-from src.config import FlashConfig
+from src.config import FlashConfig, LightbarConfig
 from src.flash.blobs import blobs_bbox, roi_to_frame
+from src.flash.lightbar import LightbarHint, crop_box, fresh, from_rel, fuse_confidence
 from src.flash.color import (
     Box,
     blank_ignored,
@@ -65,6 +66,8 @@ class VehicleResult:
     bright_verdict: FlashVerdict | None = None  # brightness check on the whole box
     blue_seen: bool = False  # some blue in the box within the window (confirms a bright flash)
     source: str = ""  # which check is flashing now: "blue", "bright", "blue+bright" or ""
+    light_swing: float = 0.0  # max - min of the roof-band / whole-box light series (cheap "suspicious" signal)
+    model_lightbar: bool = False  # lightbar_box comes from the lightbar model (not the colour blobs)
 
 
 @dataclass(frozen=True)
@@ -120,6 +123,20 @@ def _box_masks(frame: np.ndarray, box: Box, others: Sequence[Box],
     return bright, shrink(emergency_color_mask(crop, cfg))
 
 
+def _swing(*series: deque[float]) -> float:
+    return max((max(s) - min(s) for s in series if s), default=0.0)
+
+
+def _assist(verdict: FlashVerdict, hint: LightbarHint | None, cfg: FlashConfig,
+            lb_cfg: LightbarConfig | None) -> FlashVerdict:
+    """Blend the lightbar model into a verdict that passed the temporal checks. It can only
+    raise the confidence (a borderline flash on a clear lightbar then counts), never lower it."""
+    if hint is None or lb_cfg is None or verdict.confidence <= 0.0:
+        return verdict
+    fused = fuse_confidence(verdict.confidence, hint, lb_cfg)
+    return replace(verdict, confidence=fused, flashing=verdict.flashing or fused >= cfg.min_confidence)
+
+
 def _coverage(mask: np.ndarray) -> float:
     """Share of the original (full-resolution) pixels that are lit, from an area-resized mask."""
     return float(mask.mean()) / 255.0
@@ -136,10 +153,15 @@ def analyze_frame(
     skip_ids: frozenset[int] | set[int] = frozenset(),
     scene_bright: float | None = None,
     shared: dict | None = None,
+    hints: Mapping[int, LightbarHint] | None = None,
+    lb_cfg: LightbarConfig | None = None,
 ) -> FrameResult:
     """`siren`: a siren is heard on the audio track right now. It lowers the bar for
     vehicles that already flash (fewer cycles, red allowed, confidence bonus) but never
-    flags a vehicle by itself, so a video without audio behaves exactly as before."""
+    flags a vehicle by itself, so a video without audio behaves exactly as before.
+    `hints` (with `lb_cfg`): lightbar-model answers per track id. Same rule: they help a
+    vehicle whose lights already swing (fewer cycles, confidence, a tighter lightbar box)
+    and never flag or drop a vehicle by themselves."""
     idx = state.frame_idx
     red = cfg.use_red or (siren and cfg.siren_enables_red)
     # The bright check targets lights blown out to white, which happens in dark scenes;
@@ -193,7 +215,11 @@ def analyze_frame(
                 hist.lightbar_roi, hist.lightbar_frame = lb, idx
         hist.rois.append(roi)
 
-        verdict = decide(hist.scores, hist.left, hist.right, fps, cfg, siren=siren)
+        hint = fresh(hints.get(tid), idx, fps, lb_cfg) if hints and lb_cfg else None
+        sure = hint is not None and hint.rel_box is not None and hint.score >= lb_cfg.fast_min_score
+        cap = lb_cfg.fast_min_cycles if sure else None
+        verdict = _assist(decide(hist.scores, hist.left, hist.right, fps, cfg, siren=siren,
+                                 min_cycles_cap=cap), hint, cfg, lb_cfg)
 
         # Colour-blind check over the whole box, for lights blown out to white.
         bright_verdict, blue_seen = None, False
@@ -207,8 +233,9 @@ def analyze_frame(
                 hist.bright_right.append(_coverage(bright[:, bh:]))
                 hist.box_blue.append(_coverage(blue))
             if hist.bright:
-                bright_verdict = decide(hist.bright, hist.bright_left, hist.bright_right, fps,
-                                        replace(cfg, min_swing=cfg.bright_min_swing), siren=siren)
+                bcfg = replace(cfg, min_swing=cfg.bright_min_swing)
+                bright_verdict = _assist(decide(hist.bright, hist.bright_left, hist.bright_right, fps,
+                                                bcfg, siren=siren, min_cycles_cap=cap), hint, bcfg, lb_cfg)
                 blue_seen = max(hist.box_blue) >= cfg.blue_confirm_min
 
         blue_flash = verdict.flashing
@@ -222,12 +249,16 @@ def analyze_frame(
         active = hist.flash_frame is not None and idx - hist.flash_frame <= alert_hold
         confidence = conf_now if flashing else (hist.flash_conf if active else 0.0)
 
-        lightbar = None
-        if hist.lightbar_roi is not None and idx - hist.lightbar_frame <= lightbar_hold:
+        lightbar, from_model = None, False
+        if lb_cfg is not None and lb_cfg.prefer_model_box and hint is not None and hint.rel_box is not None:
+            crop = crop_box(box, frame.shape, lb_cfg)  # model box, relative to the crop: follows the vehicle
+            lightbar, from_model = (from_rel(hint.rel_box, crop), True) if crop else (None, False)
+        if lightbar is None and hist.lightbar_roi is not None and idx - hist.lightbar_frame <= lightbar_hold:
             lightbar = roi_to_frame(hist.lightbar_roi, band, cfg.roi_size)  # mapped onto the current box
 
+        swing = _swing(hist.scores, hist.left, hist.right, hist.bright, hist.bright_left, hist.bright_right)
         results.append(VehicleResult(tid, tuple(box), confidence, lightbar, verdict, active,
-                                     bright_verdict, blue_seen, source))
+                                     bright_verdict, blue_seen, source, swing, from_model))
 
     state.frame_idx += 1
     reported = [r for r in results if r.active]

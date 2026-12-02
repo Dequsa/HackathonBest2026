@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spucha · emergency vehicle detection</title>
+<style>
+:root{--bg:#0b0e14;--panel:#121722;--line:#1f2736;--txt:#e6eaf2;--mut:#7d889c;--blue:#3b82f6;--red:#ff453a;--green:#34d399;--r:14px}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 600px at 70% -10%,#16213a 0,var(--bg) 60%) fixed;color:var(--txt);
+  font:14px/1.45 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif;min-height:100vh}
+header{display:flex;align-items:center;gap:12px;padding:18px 28px;border-bottom:1px solid var(--line)}
+.logo{width:12px;height:12px;border-radius:50%;background:var(--blue);box-shadow:0 0 14px var(--blue)}
+h1{font-size:15px;font-weight:600;margin:0;letter-spacing:.2px}
+header small{color:var(--mut)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:24px 28px;max-width:1500px;margin:auto}
+@media(max-width:1000px){main{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+.stage{position:relative;padding:0;overflow:hidden;aspect-ratio:16/9;display:grid;place-items:center;
+  transition:box-shadow .25s,border-color .25s}
+.stage.alert{border-color:var(--red);box-shadow:0 0 0 1px var(--red),0 0 40px rgba(255,69,58,.35)}
+.stage img{width:100%;height:100%;object-fit:contain;display:none;background:#000}
+.empty{color:var(--mut);text-align:center}
+.badge{position:absolute;top:14px;right:14px;padding:6px 12px;border-radius:999px;font-weight:600;font-size:12px;
+  letter-spacing:.6px;background:rgba(18,23,34,.8);backdrop-filter:blur(8px);border:1px solid var(--line);display:none}
+.badge.on{background:var(--red);border-color:var(--red);color:#fff;animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.65}}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:14px 2px 6px}
+.bar i{display:block;height:100%;width:0;background:var(--blue);transition:width .2s}
+.tl{height:34px;width:100%;display:block;border-radius:8px;background:#0e131d;margin-top:10px}
+.lbl{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.8px;margin-bottom:8px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{background:#0e131d;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.stat b{display:block;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.stat span{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.6px}
+.stat.hot b{color:var(--red)}
+select,button{font:inherit;color:var(--txt);background:#0e131d;border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
+button{cursor:pointer;font-weight:600;transition:.15s}
+button.primary{background:var(--blue);border-color:var(--blue)}
+button:hover{filter:brightness(1.15)}
+.row{display:flex;gap:8px;margin-top:10px}
+label.chk{display:flex;gap:8px;align-items:center;color:var(--mut);margin-top:12px;cursor:pointer}
+.drop{margin-top:10px;border:1px dashed #2a3550;border-radius:10px;padding:12px;text-align:center;color:var(--mut);font-size:12px}
+.drop.over{border-color:var(--blue);color:var(--txt)}
+pre{margin:0;max-height:220px;overflow:auto;font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:#a9b6cf;
+  background:#0e131d;border:1px solid var(--line);border-radius:10px;padding:10px}
+.side{display:flex;flex-direction:column;gap:16px}
+.err{color:var(--red);margin-top:8px;font-size:12px}
+</style>
+</head>
+<body>
+<header><div class="logo"></div><h1>Spucha</h1><small>active emergency vehicle detection · runs locally</small></header>
+<main>
+  <section>
+    <div class="card stage" id="stage">
+      <div class="empty" id="empty">Pick a clip and press <b>Analyze</b></div>
+      <img id="video" alt="">
+      <div class="badge" id="badge">CLEAR</div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <div class="lbl">Timeline · red = emergency active</div>
+      <canvas class="tl" id="tl" width="1000" height="34"></canvas>
+      <div class="bar"><i id="prog"></i></div>
+      <small style="color:var(--mut)" id="status">idle</small>
+      <div class="err" id="err"></div>
+    </div>
+  </section>
+  <aside class="side">
+    <div class="card">
+      <div class="lbl">Clip</div>
+      <select id="clip"></select>
+      <label class="chk"><input type="checkbox" id="rt" checked> Play at video speed</label>
+      <div class="row"><button class="primary" id="go">Analyze</button><button id="stop" style="width:90px">Stop</button></div>
+      <div class="drop" id="drop">drop an .mp4 here to add it</div>
+    </div>
+    <div class="card">
+      <div class="lbl">Live</div>
+      <div class="stats">
+        <div class="stat" id="sAlert"><b id="vAlert">–</b><span>emergency</span></div>
+        <div class="stat"><b id="vFps">–</b><span>pipeline fps</span></div>
+        <div class="stat"><b id="vTtal">–</b><span>time to alert</span></div>
+        <div class="stat"><b id="vFrame">–</b><span>frame</span></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="lbl">Frame JSON</div>
+      <pre id="json">{}</pre>
+    </div>
+  </aside>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const api=(p,o)=>fetch(p,o).then(r=>r.json());
+let streaming=false;
+
+async function loadClips(sel){
+  const {clips}=await api('/api/clips');
+  $('clip').innerHTML=clips.map(c=>`<option>${c.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</option>`).join('');
+  if(sel) $('clip').value=sel;
+}
+$('go').onclick=async()=>{
+  $('err').textContent='';
+  await api('/api/run',{method:'POST',body:JSON.stringify({clip:$('clip').value,realtime:$('rt').checked})});
+  if(!streaming){$('video').src='/stream';streaming=true}
+  $('video').style.display='block';$('empty').style.display='none';$('badge').style.display='block';
+};
+$('stop').onclick=()=>api('/api/stop',{method:'POST'});
+
+const drop=$('drop');
+['dragover','dragenter'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',async ev=>{
+  const f=ev.dataTransfer.files[0]; if(!f) return;
+  drop.textContent='uploading '+f.name+'…';
+  const r=await fetch('/api/upload?name='+encodeURIComponent(f.name),{method:'POST',body:f}).then(r=>r.json());
+  drop.textContent=r.error||'added '+r.name; if(r.name) loadClips(r.name);
+});
+
+function drawTimeline(tl,total){
+  const c=$('tl'),g=c.getContext('2d'),W=c.width,H=c.height;
+  g.clearRect(0,0,W,H);
+  const n=Math.max(total,tl.length,1),w=W/n;
+  g.fillStyle='#ff453a';
+  for(let i=0;i<tl.length;i++) if(tl[i]) g.fillRect(i*w,0,Math.max(w,1),H);
+  g.fillStyle='#3b82f6';g.fillRect(tl.length*w,0,2,H);
+}
+async function poll(){
+  try{
+    const s=await api('/api/state');
+    $('status').textContent=s.status+(s.clip?' · '+s.clip:'');
+    if(s.status!=='idle'){
+      if(!streaming){$('video').src='/stream';streaming=true;
+        $('video').style.display='block';$('empty').style.display='none';$('badge').style.display='block'}
+      const on=s.emergency_active;
+      $('stage').classList.toggle('alert',on);
+      $('badge').classList.toggle('on',on);
+      $('badge').textContent=on?'EMERGENCY ACTIVE':'CLEAR';
+      $('vAlert').textContent=on?'ACTIVE':'clear';
+      $('sAlert').classList.toggle('hot',on);
+      $('vFps').textContent=s.fps||'–';
+      $('vTtal').textContent=s.first_alert_s==null?'–':s.first_alert_s+' s';
+      $('vFrame').textContent=s.frame+(s.total?' / '+s.total:'');
+      $('prog').style.width=(s.total?100*s.frame/s.total:0)+'%';
+      $('json').textContent=JSON.stringify(s.record,null,1);
+      $('err').textContent=s.error||'';
+      drawTimeline(s.timeline||[],s.total);
+    }
+  }catch(e){}
+  setTimeout(poll,250);
+}
+loadClips();poll();
+</script>
+</body>
+</html>

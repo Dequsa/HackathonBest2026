@@ -2,6 +2,10 @@
 
 ## Project
 
+> **Branches:** `main-v2` is the new `main`. Branch from it, merge into it and push to it
+> (`git push upstream <branch>:main-v2`). The old `main` is legacy; don't use it.
+> **UI:** `uv run python -m src.ui.server` → http://127.0.0.1:8765 (stdlib, no extra deps).
+
 Edge AI Challenge hackathon: real-time **active emergency vehicle detection** on dashcam video, running locally on Intel hardware (CPU / iGPU / NPU). No cloud inference.
 
 The question for every frame: **"Is an active emergency vehicle present, and if so, where is it?"**

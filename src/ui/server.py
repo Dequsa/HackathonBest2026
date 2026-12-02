@@ -1,0 +1,224 @@
+"""Local web UI: pick a clip, watch the annotated stream, alerts and per-frame JSON live.
+
+    uv run python -m src.ui.server            # then open http://127.0.0.1:8765
+
+Stdlib `http.server` + OpenCV (already a dependency). Frontend is one HTML file, no build step.
+The worker runs the same `EmergencyPipeline` as the dev runner and writes the JSONL to out/.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import cv2
+
+from src.config import load_config
+from src.detect.yolo import YoloDetector
+from src.fps import FpsMeter
+from src.output import JsonlWriter, build_record
+from src.pipeline import EmergencyPipeline
+
+ROOT = Path(__file__).resolve().parents[2]
+INDEX = Path(__file__).with_name("index.html")
+TIMELINE_MAX = 4000
+
+
+class Job:
+    """One analysis run in a background thread; the HTTP handlers only read its state."""
+
+    def __init__(self, video: Path, config_path: Path, out_dir: Path, realtime: bool) -> None:
+        self.video, self.config_path, self.out_dir, self.realtime = video, config_path, out_dir, realtime
+        self.lock = threading.Lock()
+        self.stop_flag = threading.Event()
+        self.jpeg: bytes = b""
+        self.state: dict = {"status": "starting", "clip": video.name, "frame": 0, "total": 0, "fps": 0.0,
+                            "emergency_active": False, "first_alert_frame": None, "first_alert_s": None,
+                            "alert_frames": 0, "record": {"emergency_active": False, "vehicles": []},
+                            "timeline": [], "error": None, "src_fps": 0.0, "size": [0, 0]}
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _set(self, **kw) -> None:
+        with self.lock:
+            self.state.update(kw)
+
+    def _run(self) -> None:
+        try:
+            cfg = load_config(self.config_path)
+            cap = cv2.VideoCapture(str(self.video))
+            if not cap.isOpened():
+                raise RuntimeError(f"Cannot open {self.video.name}")
+            src_fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+            w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+            self._set(total=int(cap.get(cv2.CAP_PROP_FRAME_COUNT)), src_fps=src_fps, size=[w, h],
+                      status="loading models")
+            detector = YoloDetector(cfg.detector)
+            pipe = EmergencyPipeline(cfg, src_fps, (w, h), self.video)
+            meter, fps, idx, t0 = FpsMeter(), None, 0, time.perf_counter()
+            self._set(status="running")
+            with JsonlWriter(self.out_dir / f"{self.video.stem}.jsonl") as jw:
+                while not self.stop_flag.is_set():
+                    ok, frame = cap.read()
+                    if not ok:
+                        break
+                    dets = [d.box for d in detector(frame)] if idx % cfg.detector.inference_interval == 0 else None
+                    result = pipe.step(frame, dets)
+                    record = build_record(result)
+                    jw.write(record)
+                    pipe.draw(frame, result, fps)
+                    fps = meter.tick()
+                    idx += 1
+                    ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+                    with self.lock:
+                        if ok:
+                            self.jpeg = buf.tobytes()
+                        tl = self.state["timeline"]
+                        if len(tl) < TIMELINE_MAX:
+                            tl.append(int(result.emergency_active))
+                        fa = pipe.first_alert
+                        self.state.update(frame=idx, fps=round(fps or 0.0, 1), record=record,
+                                          emergency_active=result.emergency_active, alert_frames=pipe.alert_frames,
+                                          first_alert_frame=fa,
+                                          first_alert_s=None if fa is None else round(fa / src_fps, 2))
+                    if self.realtime:  # pace to the source frame rate so it plays like video
+                        delay = idx / src_fps - (time.perf_counter() - t0)
+                        if delay > 0:
+                            time.sleep(delay)
+            cap.release()
+            pipe.close()
+            self._set(status="stopped" if self.stop_flag.is_set() else "done")
+        except Exception as e:  # surface to the UI instead of dying silently
+            self._set(status="error", error=f"{type(e).__name__}: {e}")
+
+
+class App:
+    def __init__(self, clips: Path, out: Path, config: Path) -> None:
+        self.clips, self.out, self.config = clips, out, config
+        self.job: Job | None = None
+
+    def start(self, name: str, realtime: bool) -> None:
+        video = (self.clips / Path(name).name)  # basename only: no path traversal
+        if not video.is_file():
+            raise FileNotFoundError(name)
+        self.stop()
+        self.out.mkdir(parents=True, exist_ok=True)
+        self.job = Job(video, self.config, self.out, realtime)
+
+    def stop(self) -> None:
+        if self.job and self.job.thread.is_alive():
+            self.job.stop_flag.set()
+            self.job.thread.join(timeout=5)
+
+
+def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args) -> None:  # quiet
+            pass
+
+        def _send(self, code: int, body: bytes, ctype: str) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, obj, code: int = 200) -> None:
+            self._send(code, json.dumps(obj).encode(), "application/json")
+
+        def do_GET(self) -> None:
+            path = urlparse(self.path).path
+            if path == "/":
+                self._send(200, INDEX.read_bytes(), "text/html; charset=utf-8")
+            elif path == "/api/clips":
+                files = sorted(p.name for p in app.clips.glob("*.mp4"))
+                self._json({"clips": files})
+            elif path == "/api/state":
+                j = app.job
+                if j is None:
+                    return self._json({"status": "idle"})
+                with j.lock:
+                    self._json(j.state)
+            elif path == "/stream":
+                self._stream()
+            else:
+                self._send(404, b"not found", "text/plain")
+
+        def _stream(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=f")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            last = None
+            try:
+                while True:
+                    j = app.job
+                    jpeg = j.jpeg if j else b""
+                    if jpeg and jpeg is not last:
+                        last = jpeg
+                        self.wfile.write(b"--f\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                                         + str(len(jpeg)).encode() + b"\r\n\r\n" + jpeg + b"\r\n")
+                    time.sleep(0.03)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def do_POST(self) -> None:
+            url = urlparse(self.path)
+            n = int(self.headers.get("Content-Length") or 0)
+            if url.path == "/api/run":
+                body = json.loads(self.rfile.read(n) or b"{}")
+                try:
+                    app.start(body.get("clip", ""), bool(body.get("realtime", True)))
+                except FileNotFoundError:
+                    return self._json({"error": "clip not found"}, 404)
+                self._json({"ok": True})
+            elif url.path == "/api/stop":
+                app.stop()
+                self._json({"ok": True})
+            elif url.path == "/api/upload":  # raw body = mp4 bytes, ?name=foo.mp4
+                name = Path(parse_qs(url.query).get("name", ["upload.mp4"])[0]).name
+                if not name.lower().endswith(".mp4"):
+                    return self._json({"error": "mp4 only"}, 400)
+                app.clips.mkdir(exist_ok=True)
+                with open(app.clips / name, "wb") as f:
+                    left = n
+                    while left > 0:
+                        chunk = self.rfile.read(min(1 << 20, left))
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        left -= len(chunk)
+                self._json({"ok": True, "name": name})
+            else:
+                self._send(404, b"not found", "text/plain")
+
+    return Handler
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description="Lightweight web UI for emergency vehicle detection")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--clips", type=Path, default=ROOT / "clips")
+    p.add_argument("--out", type=Path, default=ROOT / "out")
+    p.add_argument("--config", type=Path, default=ROOT / "config.yaml")
+    a = p.parse_args(argv)
+    app = App(a.clips, a.out, a.config)
+    srv = ThreadingHTTPServer((a.host, a.port), make_handler(app))
+    srv.daemon_threads = True
+    print(f"UI: http://{a.host}:{a.port}")
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        app.stop()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

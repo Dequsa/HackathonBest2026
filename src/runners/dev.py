@@ -12,7 +12,7 @@ from pathlib import Path
 
 import cv2
 
-from src.audio.listener import open_siren_listener
+from src.audio.listener import open_siren_listener, show_siren, siren_for_decision
 from src.config import load_config
 from src.detect.lightbar import open_lightbar_stage
 from src.detect.yolo import YoloDetector
@@ -79,8 +79,9 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
                 boxes, ids = tracker.predict()
 
             # Audio up to the end of this frame -> is a siren heard? (False if no audio)
-            siren = listener.heard_at((idx + 1) / src_fps) if listener else False
-            siren_frames += siren
+            heard = listener.heard_at((idx + 1) / src_fps) if listener else False
+            siren_frames += heard
+            siren = siren_for_decision(heard, cfg)  # False unless siren.affects_decision
 
             # Exactly one analysis per frame: the classifier path runs its own (blue and red).
             hints = lightbar.hints() if lightbar else None  # answers that came back so far (non-blocking)
@@ -90,6 +91,7 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
                 result = analyze_frame(frame, boxes, ids, state, src_fps, cfg.flash, siren=siren,
                                        hints=hints, lb_cfg=cfg.lightbar if lightbar else None)
                 prune(state, cfg.tracker.max_missed_frames)
+            result = show_siren(result, heard, cfg)  # "SIREN HEARD" on the video (+ small confidence bonus)
             if lightbar:  # async: the NPU works on these crops while we draw and encode
                 lightbar.submit(frame, result.all_tracks, idx)
                 lightbar.prune(decider.blue_state.tracks if decider is not None else state.tracks)

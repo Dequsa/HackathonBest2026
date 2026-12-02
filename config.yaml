@@ -128,6 +128,10 @@ siren:
   on_threshold: 0.25       # siren score at or above -> siren heard
   off_threshold: 0.12      # heard until the score falls below this ...
   hold_s: 2.0              # ... and this long has passed since the last strong score
+  affects_decision: false  # false: "SIREN HEARD" on the video + confidence_bonus below; which vehicles
+                           #   alert, their boxes and the first alert are exactly as without audio.
+                           # true: a heard siren lowers the bar for flashing vehicles (1.5 cycles, red, +0.1)
+  confidence_bonus: 0.05   # (affects_decision false) added to alerting vehicles' confidence while heard
 
 output:
   fps_overlay: true

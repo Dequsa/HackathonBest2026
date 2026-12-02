@@ -28,6 +28,7 @@ sys.path.insert(0, str(_ROOT))
 
 import cv2  # noqa: E402
 
+from src.audio.listener import show_siren, siren_for_decision  # noqa: E402
 from src.config import load_config  # noqa: E402
 from src.flash import FlashState, analyze_frame, prune  # noqa: E402
 from src.fps import FpsMeter  # noqa: E402
@@ -114,7 +115,8 @@ class EmergencyCallback:
                 if self.tracker is None:
                     self.tracker = IouTracker(self.cfg.tracker, frame_size=(w, h))
                 boxes, ids = self.tracker.update(boxes)
-            siren = self.listener.heard_at((self.idx + 1) / self.fps) if self.listener else False
+            heard = self.listener.heard_at((self.idx + 1) / self.fps) if self.listener else False
+            siren = siren_for_decision(heard, self.cfg)  # False unless siren.affects_decision
 
             bgr = cv2.cvtColor(data, cv2.COLOR_BGRA2BGR)
             t1 = time.perf_counter()
@@ -125,6 +127,7 @@ class EmergencyCallback:
                 result = analyze_frame(bgr, boxes, ids, self.state, self.fps, self.cfg.flash, siren=siren,
                                        hints=hints, lb_cfg=self.cfg.lightbar if self.lightbar else None)
                 prune(self.state, self.cfg.tracker.max_missed_frames)
+            result = show_siren(result, heard, self.cfg)  # "SIREN HEARD" on the video (+ small confidence bonus)
             if self.lightbar:  # async on the NPU, answers arrive a frame or two later
                 self.lightbar.submit(bgr, result.all_tracks, self.idx)
                 self.lightbar.prune(self.decider.blue_state.tracks if self.decider is not None

@@ -24,6 +24,9 @@ models/*
 !models/clip_probe.npz
 # Lightbar detector on vehicle crops (YOLO11n trained on our clips, INT8, 3 MB)
 !models/lightbar_int8_openvino_model/
+# YAMNet siren classifier (Google, AudioSet; OpenVINO IR FP16, 4 MB; scripts/export_yamnet.py)
+!models/yamnet/
+models/yamnet/*.tflite
 /out*/
 *.pt
 

@@ -120,6 +120,11 @@ class SirenConfig:
     on_threshold: float = 0.25   # score at or above -> siren heard
     off_threshold: float = 0.12  # stays heard until the score drops below this ...
     hold_s: float = 2.0          # ... and hold_s has passed since the last score above on_threshold
+    # False: the siren is only shown on the video (HUD); alerts, boxes and JSONL do not depend on it.
+    affects_decision: bool = False
+    # With affects_decision off: added to the confidence of vehicles that already alert while a
+    # siren is heard (small, never creates or removes an alert).
+    confidence_bonus: float = 0.05
 
 
 @dataclass(frozen=True)

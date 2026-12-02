@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
@@ -14,6 +15,7 @@ import numpy as np
 from src.audio.decode import AudioReader, open_audio
 from src.audio.siren import SirenState, update_siren
 from src.config import Config
+from src.flash import FrameResult
 
 
 class SirenListener:
@@ -38,6 +40,23 @@ class SirenListener:
 
     def close(self) -> None:
         self._reader.close()
+
+
+def siren_for_decision(heard: bool, cfg: Config) -> bool:
+    """What the decision logic gets: the heard flag only when siren.affects_decision is on.
+    Off (default): alerts, boxes and JSONL are exactly what they are without audio."""
+    return heard and cfg.siren.affects_decision
+
+
+def show_siren(result: FrameResult, heard: bool, cfg: Config | None = None) -> FrameResult:
+    """The result with `siren` set to what was heard (the video overlay reads it). With
+    siren.affects_decision off, a heard siren only adds siren.confidence_bonus to vehicles that
+    already alert: which vehicles alert, their boxes and the first alert stay exactly the same."""
+    if heard and cfg is not None and not cfg.siren.affects_decision and cfg.siren.confidence_bonus > 0:
+        bonus = cfg.siren.confidence_bonus
+        vehicles = [replace(v, confidence=min(1.0, v.confidence + bonus)) for v in result.vehicles]
+        return replace(result, siren=True, vehicles=vehicles)
+    return result if result.siren == heard else replace(result, siren=heard)
 
 
 def open_siren_listener(video: str | Path, cfg: Config) -> tuple[SirenListener | None, str]:

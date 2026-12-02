@@ -16,7 +16,7 @@ from typing import Sequence
 
 import numpy as np
 
-from src.audio.listener import open_siren_listener
+from src.audio.listener import open_siren_listener, show_siren, siren_for_decision
 from src.config import Config
 from src.detect.lightbar import open_lightbar_stage
 from src.flash import FlashState, FrameResult, analyze_frame, prune
@@ -50,7 +50,8 @@ class EmergencyPipeline:
             boxes, ids = self.tracker.update(list(detections))
         else:
             boxes, ids = self.tracker.predict()
-        siren = self.listener.heard_at((self.frame_idx + 1) / self.fps) if self.listener else False
+        heard = self.listener.heard_at((self.frame_idx + 1) / self.fps) if self.listener else False
+        siren = siren_for_decision(heard, self.cfg)  # False unless siren.affects_decision
         hints = self.lightbar.hints() if self.lightbar else None
         if self.decider is not None:
             result = self.decider.step(frame, boxes, ids, siren=siren, hints=hints)
@@ -58,6 +59,7 @@ class EmergencyPipeline:
             result = analyze_frame(frame, boxes, ids, self.state, self.fps, self.cfg.flash, siren=siren,
                                    hints=hints, lb_cfg=self.cfg.lightbar if self.lightbar else None)
             prune(self.state, self.cfg.tracker.max_missed_frames)
+        result = show_siren(result, heard, self.cfg)  # "SIREN HEARD" on the video (+ small confidence bonus)
         if self.lightbar:
             self.lightbar.submit(frame, result.all_tracks, self.frame_idx)
             self.lightbar.prune(self.decider.blue_state.tracks if self.decider is not None

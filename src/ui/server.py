@@ -41,6 +41,7 @@ class Job:
         self.video, self.config_path, self.out_dir, self.realtime = video, config_path, out_dir, realtime
         self.lock = threading.Lock()
         self.stop_flag = threading.Event()
+        self.pause_flag = threading.Event()  # set = hold on the current frame, models and history kept
         self.jpeg: bytes = b""
         self.state: dict = {"status": "starting", "clip": video.name, "frame": 0, "total": 0, "fps": 0.0,
                             "emergency_active": False, "first_alert_frame": None, "first_alert_s": None,
@@ -77,6 +78,15 @@ class Job:
             self._set(status="running")
             with JsonlWriter(self.out_dir / f"{self.video.stem}.jsonl") as jw:
                 while not self.stop_flag.is_set():
+                    if self.pause_flag.is_set():
+                        self._set(status="paused")
+                        while self.pause_flag.is_set() and not self.stop_flag.is_set():
+                            time.sleep(0.05)
+                        if self.stop_flag.is_set():
+                            break
+                        # restart FPS window and pacing so the pause doesn't count as slow frames
+                        meter, t0 = FpsMeter(), time.perf_counter() - idx / src_fps
+                        self._set(status="running")
                     ok, frame = cap.read()
                     if not ok:
                         break
@@ -145,6 +155,10 @@ class App:
         self.stop()
         self.out.mkdir(parents=True, exist_ok=True)
         self.job = Job(video, self.config, self.out, realtime)
+
+    def pause(self, on: bool) -> None:
+        if self.job and self.job.thread.is_alive():
+            (self.job.pause_flag.set if on else self.job.pause_flag.clear)()
 
     def stop(self) -> None:
         if self.job and self.job.thread.is_alive():
@@ -220,6 +234,9 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 self._json({"ok": True})
             elif url.path == "/api/stop":
                 app.stop()
+                self._json({"ok": True})
+            elif url.path in ("/api/pause", "/api/resume"):  # stop button: hold / continue the same run
+                app.pause(url.path == "/api/pause")
                 self._json({"ok": True})
             elif url.path == "/api/upload":  # raw body = mp4 bytes, ?name=foo.mp4
                 name = Path(parse_qs(url.query).get("name", ["upload.mp4"])[0]).name

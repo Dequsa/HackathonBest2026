@@ -17,7 +17,7 @@ html,body{margin:0;background:var(--bg);color:var(--txt);font:12px/1.45 ui-monos
 #l2{display:flex;gap:8px;align-items:center;margin-top:3px;color:var(--grey);flex-wrap:wrap}
 select,button{font:inherit;color:var(--txt);background:#2a2a2a;border:1px solid var(--line);border-radius:0;padding:1px 6px}
 select{max-width:380px}
-button{cursor:pointer}button:hover{background:#333}
+button{cursor:pointer}button:hover{background:#333}button:disabled{color:#666;cursor:default;background:#2a2a2a}
 label{cursor:pointer}
 #drop{border:1px dashed var(--line);padding:0 8px}
 #drop.over{border-color:var(--cyan);color:var(--txt)}
@@ -57,7 +57,7 @@ pre{margin:0;max-height:180px;overflow:auto;color:var(--grey);font:inherit;font-
     <button id="go">run</button><button id="stop">stop</button>
     <label><input type="checkbox" id="rt" checked> realtime</label>
     <span id="drop">drop .mp4 here</span>
-    <span>enter: run  esc: stop</span>
+    <span>enter: run  space/esc: stop/resume</span>
     <span id="err"></span>
   </div>
 </div>
@@ -106,10 +106,16 @@ async function run(){
   await api('/api/run',{method:'POST',body:JSON.stringify({clip:$('clip').value,realtime:$('rt').checked})});
   showVideo();
 }
-const stop=()=>api('/api/stop',{method:'POST'});
-$('go').onclick=run;$('stop').onclick=stop;
+let jobStatus='idle';
+function stopResume(){  // stop holds the run on the current frame; resume carries on from there
+  if(jobStatus==='paused'){api('/api/resume',{method:'POST'});setStopLabel('running')}
+  else if(['running','starting','loading models'].includes(jobStatus)){api('/api/pause',{method:'POST'});setStopLabel('paused')}
+}
+function setStopLabel(st){jobStatus=st;$('stop').textContent=st==='paused'?'resume':'stop';
+  $('stop').disabled=!['running','paused','starting','loading models'].includes(st)}
+$('go').onclick=run;$('stop').onclick=stopResume;
 addEventListener('keydown',e=>{if(['SELECT','INPUT','BUTTON'].includes(e.target.tagName))return;
-  if(e.key==='Enter')run();else if(e.key==='Escape')stop();});
+  if(e.key==='Enter')run();else if(e.key==='Escape'||e.key===' '){e.preventDefault();stopResume()}});
 
 const drop=$('drop');
 ['dragover','dragenter'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.add('over')}));
@@ -168,6 +174,7 @@ async function poll(){
   try{
     const s=await api('/api/state');
     $('status').textContent=(s.status||'')+(s.clip?'  '+s.clip:'');
+    setStopLabel(s.status||'idle');
     if(s.status!=='idle'){
       showVideo();
       const on=s.emergency_active,t=s.src_fps?(s.frame/s.src_fps).toFixed(2):'-';

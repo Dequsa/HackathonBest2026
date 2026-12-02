@@ -116,7 +116,24 @@ def emergency_color_mask(roi_bgr: np.ndarray, cfg: FlashConfig, red: bool | None
     if cfg.blue_contrast_min > 0 and lit.any():
         # A lamp is a compact spot much brighter than what's around it; light from a nearby
         # emergency vehicle spilled over a white body panel is a wide, flat glow.
-        lit &= _spot_contrast(v, cfg.bright_spot_frac, where=lit) >= cfg.blue_contrast_min
+        red_lit = lit & ~_hue_range(h, cfg.blue_hue) if (use_red and cfg.red_chroma_contrast_min > 0) else None
+        if red_lit is None or not red_lit.any():
+            lit &= _spot_contrast(v, cfg.bright_spot_frac, where=lit) >= cfg.blue_contrast_min
+        else:
+            # Red lamps on a white body in daylight are darker than the paint around them, so
+            # the brightness top-hat drops them. Judge them on redness (R - max(G, B)) instead:
+            # a red lamp is a compact spot far redder than white or grey paint. Blue pixels keep
+            # the brightness test (_spot_contrast is per pixel, so they are bit-identical).
+            blue_lit = lit & ~red_lit
+            keep = np.zeros_like(lit)
+            if blue_lit.any():
+                keep |= blue_lit & (_spot_contrast(v, cfg.bright_spot_frac, where=blue_lit) >= cfg.blue_contrast_min)
+            r16 = roi_bgr[..., 2].astype(np.int16)
+            gb = np.maximum(roi_bgr[..., 0], roi_bgr[..., 1]).astype(np.int16)
+            redness = np.clip(r16 - gb, 0, 255).astype(np.uint8)
+            keep |= red_lit & (_spot_contrast(redness, cfg.bright_spot_frac, where=red_lit)
+                               >= cfg.red_chroma_contrast_min)
+            lit = keep
 
     b = roi_bgr[..., 0].astype(np.int16)
     rg_max = np.maximum(roi_bgr[..., 1], roi_bgr[..., 2]).astype(np.int16)

@@ -87,6 +87,7 @@ class FlashConfig:
     blue_confirm_min: float = 0.001
     light_max_depth: float = 1.0   # whole-box checks look only at the top share of the box (1 = whole box)
     blue_contrast_min: int = 0     # saturated blue must stand out from its surroundings (white top-hat), 0 = off
+    red_chroma_contrast_min: int = 0  # red pixels: top-hat on redness (R - max(G,B)) instead of brightness, 0 = off
     box_size: tuple[int, int] = (64, 48)
     bright_spot_frac: float = 0.15
     bright_contrast_min: int = 40
@@ -125,6 +126,9 @@ class SirenConfig:
     # With affects_decision off: added to the confidence of vehicles that already alert while a
     # siren is heard (small, never creates or removes an alert).
     confidence_bonus: float = 0.05
+    # Siren heard + CLIP 'high' (p >= classifier.high after min_reads_high reads) -> alert,
+    # even before the flashing is confirmed.
+    clip_high_alert: bool = True
 
 
 @dataclass(frozen=True)

@@ -116,8 +116,10 @@ class EmergencyDecider:
         self.last_red: dict[int, VehicleResult] = {}  # red + blue pass of the last frame (UI explanation)
 
     def step(self, frame: np.ndarray, boxes: Sequence[Box], track_ids: Sequence[int],
-             siren: bool = False, hints: Mapping[int, LightbarHint] | None = None) -> FrameResult:
-        """`siren`: heard on the audio track this frame; lowers the bar for flashing vehicles.
+             siren: bool = False, hints: Mapping[int, LightbarHint] | None = None,
+             siren_heard: bool = False) -> FrameResult:
+        """`siren`: lowers the bar for flashing vehicles (only with siren.affects_decision).
+        `siren_heard`: a siren is heard at all; with siren.clip_high_alert a CLIP-'high' vehicle alerts.
         `hints`: lightbar-model answers per track (src/detect/lightbar.py), assist only."""
         max_missed = self.cfg.tracker.max_missed_frames
         lb = self.cfg.lightbar if hints is not None else None
@@ -152,6 +154,11 @@ class EmergencyDecider:
             p = self.p_emergency(v.track_id)
             red_v = red_by_id.get(v.track_id)
             d = decide_vehicle(p, v, red_v, self.cc, hint, lb)
+            if d is None and siren_heard and self.cfg.siren.clip_high_alert and tier(p, self.cc) == "high":
+                # A siren is heard and CLIP is sure this vehicle is an emergency vehicle (p >= high
+                # after min_reads_high reads; CLIP only ever runs on vehicles whose lights moved):
+                # alert even if its flashing is not confirmed yet (daylight lamps, odd rhythm).
+                d = replace(v, confidence=float(p), active=True, source="siren+CLIP")
             if d is None:
                 continue
             reported.append(d)

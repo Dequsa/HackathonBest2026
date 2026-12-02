@@ -100,7 +100,7 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
             # Exactly one analysis per frame: the classifier path runs its own (blue and red).
             hints = lightbar.hints() if lightbar else None  # answers that came back so far (non-blocking)
             if decider is not None:
-                result = decider.step(frame, boxes, ids, siren=siren, hints=hints)
+                result = decider.step(frame, boxes, ids, siren=siren, hints=hints, siren_heard=heard)
             else:
                 result = analyze_frame(frame, boxes, ids, state, src_fps, cfg.flash, siren=siren,
                                        hints=hints, lb_cfg=cfg.lightbar if lightbar else None)

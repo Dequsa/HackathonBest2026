@@ -106,6 +106,9 @@ flash:
   light_max_depth: 0.5          # whole-box checks look only at the top half of the box (1 = whole box)
   blue_contrast_min: 25         # saturated blue must stand out from its surroundings (top-hat), 0 = off;
                                 # a lamp is a compact bright spot, spilled light a wide flat glow
+  red_chroma_contrast_min: 40   # red pass only: red lamps must stand out in redness (R - max(G,B), top-hat)
+                                # instead of brightness; in daylight a red lamp on a white ambulance is darker
+                                # than the paint (test_video). 0 = old brightness test for red too
   box_size: [64, 48]            # whole-box masks are shrunk to this (area-averaged) for the stats
   bright_spot_frac: 0.15        # a light must be smaller than this share of the box (bright paint is not)
   bright_contrast_min: 40       # ...and this much brighter than its surroundings (white top-hat)
@@ -132,6 +135,8 @@ siren:
                            #   alert, their boxes and the first alert are exactly as without audio.
                            # true: a heard siren lowers the bar for flashing vehicles (1.5 cycles, red, +0.1)
   confidence_bonus: 0.05   # (affects_decision false) added to alerting vehicles' confidence while heard
+  clip_high_alert: true    # siren heard + CLIP 'high' (>= classifier.high, 2 reads) -> alert even if the
+                           # flashing is not confirmed yet (daylight red lamps on a white ambulance, test_video)
 
 output:
   fps_overlay: true

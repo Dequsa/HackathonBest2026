@@ -134,7 +134,7 @@ class EmergencyCallback:
             t1 = time.perf_counter()
             hints = self.lightbar.hints() if self.lightbar else None
             if self.decider is not None:
-                result = self.decider.step(bgr, boxes, ids, siren=siren, hints=hints)
+                result = self.decider.step(bgr, boxes, ids, siren=siren, hints=hints, siren_heard=heard)
             else:
                 result = analyze_frame(bgr, boxes, ids, self.state, self.fps, self.cfg.flash, siren=siren,
                                        hints=hints, lb_cfg=self.cfg.lightbar if self.lightbar else None)

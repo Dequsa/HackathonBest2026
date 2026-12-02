@@ -241,3 +241,25 @@ def test_async_clip_still_alerts() -> None:
     d = EmergencyDecider(cfg, FPS, classifier=FakeAsyncClassifier(0.9))
     res = [d.step(f, [CAR], [1]) for f in blink(BLUE)]
     assert res[-1].emergency_active
+
+
+def _siren_run(p: float | None, heard: bool, **siren: object) -> list:
+    """Light switches on once (swing, so CLIP runs) and stays on: no flash rhythm."""
+    cfg = Config()
+    cfg = replace(cfg, classifier=replace(cfg.classifier, enabled=True), siren=replace(cfg.siren, **siren))
+    d = EmergencyDecider(cfg, FPS, classifier=FakeClassifier(p))
+    frames = [frame(None)] * 10 + [frame(BLUE)] * 50
+    return [d.step(f, [CAR], [1], siren_heard=heard) for f in frames]
+
+
+def test_siren_and_clip_high_alert_without_confirmed_flashing() -> None:
+    assert not any(r.emergency_active for r in _siren_run(0.9, heard=False))
+    res = _siren_run(0.9, heard=True)
+    assert res[-1].emergency_active
+    v = res[-1].vehicles[0]
+    assert v.source == "siren+CLIP" and 0.0 <= v.confidence <= 1.0
+
+
+def test_siren_with_clip_mid_or_rule_off_does_not_alert() -> None:
+    assert not any(r.emergency_active for r in _siren_run(0.4, heard=True))
+    assert not any(r.emergency_active for r in _siren_run(0.9, heard=True, clip_high_alert=False))

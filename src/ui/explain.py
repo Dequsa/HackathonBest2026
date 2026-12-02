@@ -67,15 +67,15 @@ def _views(frame: np.ndarray, v: VehicleResult, cfg: FlashConfig) -> dict[str, s
     if band is not None:
         roi = extract_roi(frame, band, cfg)
         if roi.size:
-            tint = roi.copy()
-            tint[emergency_color_mask(roi, cfg) > 0] = (255, 140, 0)  # highlight blue-light pixels
-            out["roof"], out["blue"] = _b64(_fit(roi)), _b64(_fit(tint))
+            mask = np.zeros_like(roi)
+            mask[emergency_color_mask(roi, cfg) > 0] = (255, 255, 0)  # cyan on black, as in debug_ui
+            out["roof"], out["blue"] = _b64(_fit(roi)), _b64(_fit(mask))
     x0, y0, x1, y1 = v.box
     crop = frame[max(0, y0):y1, max(0, x0):x1]
     if crop.size:
         crop = cv2.resize(crop, (cfg.roi_size[0] * 2, cfg.roi_size[1] * 2), interpolation=cv2.INTER_AREA)
         tint = crop.copy()
-        tint[bright_mask(crop, cfg) > 0] = (0, 230, 255)  # highlight any-colour bright pixels
+        tint[bright_mask(crop, cfg) > 0] = (255, 0, 255)  # magenta, as debug_ui's bright layer
         out["bright"] = _b64(_fit(tint))
     return out
 

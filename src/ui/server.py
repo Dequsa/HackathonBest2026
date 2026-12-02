@@ -183,6 +183,10 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                     self._json(j.state)
             elif path == "/stream":
                 self._stream()
+            elif path == "/frame.jpg":  # latest frame; for browsers that don't draw the MJPEG stream
+                j = app.job
+                jpeg = j.jpeg if j else b""
+                self._send(200, jpeg, "image/jpeg") if jpeg else self._send(204, b"", "image/jpeg")
             else:
                 self._send(404, b"not found", "text/plain")
 

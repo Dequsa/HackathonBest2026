@@ -128,7 +128,8 @@ n_clips=$(ls clips/*.mp4 2>/dev/null | wc -l)
 (( n_clips > 0 )) && ok "$n_clips clips in clips/" || bad "no .mp4 files in clips/"
 for f in models/yolo11n_int8_openvino_model/yolo11n.xml models/yolo11n_int8_openvino_model/yolo11n.bin \
          models/clip_b32/image_encoder.xml models/clip_b32/image_encoder.bin \
-         models/clip_b32/text_embeds.npy models/clip_b32/labels.json \n         models/lightbar_int8_openvino_model/lightbar.xml config.yaml Dockerfile run.sh; do
+         models/clip_b32/text_embeds.npy models/clip_b32/labels.json \
+         models/lightbar_int8_openvino_model/lightbar.xml config.yaml Dockerfile run.sh; do
   [[ -s "$f" ]] && ok "$f" || bad "missing $f (git pull / git lfs?)"
 done
 if [[ -s models/yamnet/yamnet.xml ]]; then

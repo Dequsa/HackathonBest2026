@@ -89,13 +89,13 @@ ramki przycięte do kadru (wymóg JSON).
 | `src/classify/decision.py` | classifier | `EmergencyDecider`: 2× miganie, CLIP, OCR, decyzja, rysowanie `p_emerg` |
 | `src/classify/ocr.py` | classifier | `TextReader(frame, box)` → słowo lub `None`; `match_keyword()` |
 | `scripts/export_clip.py` | classifier | CLIP → `models/clip_b32/` (koder obrazu + wektory opisów) |
-| `scripts/compare_detectors.py` | classifier | porównanie wariantów yolo11n → `out/compare_detectors.md` |
+| `scripts/compare_detectors.py` (usunięty, w historii gita) | classifier | porównanie wariantów yolo11n → `out/compare_detectors.md` |
 | `scripts/export_model.py` | classifier | poprawka: eksport ≠ 640 idzie do `yolo11n_<rozmiar>_*`, nie nadpisuje 640 |
 | `src/runners/dev.py` | obie | classifier: `EmergencyDecider` gdy `classifier.enabled`; kalman: rozmiar klatki dla trackera |
 | `src/config.py`, `config.yaml` | obie | sekcje `classifier:` i `ocr:`; nowe klucze `tracker:` |
 | `pyproject.toml`, `uv.lock` | classifier | `transformers` w `export`; nowa grupa `ocr` (rapidocr); blokada `opencv-python-headless` |
 | `src/tracking.py` | kalman | `BoxKalman`, `IouTracker` z przewidywaniem (to samo API) |
-| `scripts/compare_trackers.py` | kalman | stary vs Kalman → `out/compare_trackers.md`, `--video` |
+| `scripts/compare_trackers.py` (usunięty, w historii gita) | kalman | stary vs Kalman → `out/compare_trackers.md`, `--video` |
 | `tests/test_classify.py`, `test_decision.py`, `test_ocr.py` | classifier | 36 nowych testów |
 | `tests/test_tracking.py` | kalman | 6 nowych testów (2 dotychczasowe dostosowane) |
 | `docs/emergency-classifier.md`, ten plik, `DO-desquosa.md` | classifier | dokumentacja, prośba o testy |

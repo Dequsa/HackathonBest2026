@@ -97,6 +97,7 @@ class FlashConfig:
 class OutputConfig:
     fps_overlay: bool = True
     draw_all_tracks: bool = False
+    show_json: bool = True  # bottom bar of the video: this frame's JSONL record
 
 
 @dataclass(frozen=True)

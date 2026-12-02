@@ -63,7 +63,8 @@ Old behaviour: `kalman: false`, `coast_frames: 6`, `short_coast_frames: 6`,
 - `predict()` (detector skipped) moves the box;
 - reappearing off the prediction is re-matched by centre distance.
 
-`scripts/compare_trackers.py clips/*.mp4 [--device GPU] [--video]` runs the detector once per
+(The comparison script was removed once the Kalman tracker was chosen; it is in git history,
+commit `49b8390`.) `scripts/compare_trackers.py clips/*.mp4 [--device GPU] [--video]` ran the detector once per
 frame, feeds the old and the new tracker (each with its own flash state) and writes
 `out/compare_trackers.md`: alert frames, first alert, alert gaps, distinct IDs, short tracks,
 predicted boxes per frame. `--video` writes `out/trackers/<clip>_{old,kalman}.mp4`

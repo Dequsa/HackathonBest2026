@@ -31,7 +31,7 @@ import cv2  # noqa: E402
 from src.config import load_config  # noqa: E402
 from src.flash import FlashState, analyze_frame, prune  # noqa: E402
 from src.fps import FpsMeter  # noqa: E402
-from src.output import JsonlWriter, annotate, build_record  # noqa: E402
+from src.output import JsonlWriter, build_record, make_hud  # noqa: E402
 from src.tracking import IouTracker  # noqa: E402
 
 VEHICLE_LABELS = {"car", "bus", "truck"}
@@ -78,6 +78,8 @@ class EmergencyCallback:
 
             self.listener, status = open_siren_listener(video, self.cfg)
             print(status, flush=True)
+
+        self.hud = make_hud(self.cfg, self.fps, self.decider, self.lightbar, siren=self.listener is not None)
 
     def _is_vehicle(self, roi) -> bool:
         """By label name, or by COCO class id when the IR carries no label names."""
@@ -128,13 +130,13 @@ class EmergencyCallback:
                 self.lightbar.prune(self.decider.blue_state.tracks if self.decider is not None
                                     else self.state.tracks)
             t2 = time.perf_counter()
-            self.writer.write(build_record(result))
+            record = build_record(result)
+            self.writer.write(record)
 
-            # Same overlay as the dev runner (alert boxes, lightbars, banner, FPS, p_emerg).
-            annotate(data, result, self.pipeline_fps if self.cfg.output.fps_overlay else None,
-                     self.cfg.output.draw_all_tracks)
-            if self.decider is not None:
-                self.decider.draw(data)
+            # Same overlay as the dev runner (src/output/hud.py): status, FPS, TTAL, devices,
+            # alert boxes with their reason, lightbars, CLIP p, this frame's JSON.
+            self.hud.draw(data, result, record, self.pipeline_fps if self.cfg.output.fps_overlay else None,
+                          self.cfg.output.draw_all_tracks)
 
         # In a streaming pipeline, steady-state callback rate == end-to-end throughput.
         self.pipeline_fps = self.meter.tick()

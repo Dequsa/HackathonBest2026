@@ -18,7 +18,7 @@ from src.detect.lightbar import open_lightbar_stage
 from src.detect.yolo import YoloDetector
 from src.flash import FlashState, analyze_frame, prune
 from src.fps import FpsMeter
-from src.output import JsonlWriter, annotate, build_record, validate_record
+from src.output import JsonlWriter, build_record, make_hud, validate_record
 from src.tracking import IouTracker
 
 
@@ -61,6 +61,7 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
         from src.classify.decision import EmergencyDecider
 
         decider = EmergencyDecider(cfg, src_fps)
+    hud = make_hud(cfg, src_fps, decider, lightbar, siren=listener is not None, detector_device=det_cfg.device)
     meter = FpsMeter()
     fps: float | None = None
     first_alert: int | None = None
@@ -101,9 +102,7 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
                 alerts += 1
                 first_alert = idx if first_alert is None else first_alert
 
-            annotate(frame, result, fps if cfg.output.fps_overlay else None, cfg.output.draw_all_tracks)
-            if decider is not None:
-                decider.draw(frame)
+            hud.draw(frame, result, record, fps if cfg.output.fps_overlay else None, cfg.output.draw_all_tracks)
             writer.write(frame)
             fps = meter.tick()  # measured after encode -> whole pipeline
             idx += 1

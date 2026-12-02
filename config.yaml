@@ -132,6 +132,7 @@ siren:
 output:
   fps_overlay: true
   draw_all_tracks: false
+  show_json: true          # bottom bar of the video shows this frame's JSONL record
 
 # Is the vehicle an emergency-services vehicle? (zero-shot CLIP, src/classify/)
 # Export once: uv run --extra export python scripts/export_clip.py  (re-run after editing prompts)

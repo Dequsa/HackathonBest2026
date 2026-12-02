@@ -7,13 +7,16 @@
 Work is split across the Intel laptop's devices (each stage can be overridden):
 
     stage                     flag              --devices split   cpu     gpu
-    decode (H.264 -> frames)  --decode          va (iGPU)         cpu     va
+    decode (H.264 -> frames)  --decode          auto (iGPU*)      cpu     auto
     YOLO vehicle detector     --detect-device   GPU               CPU     GPU
     CLIP emergency classifier --clip-device     NPU               CPU     GPU
     lightbar model (assist)   --lightbar-device NPU               CPU     GPU
     YAMNet siren (audio)      --siren-device    CPU               CPU     CPU
     encode (annotated MP4)    --encoder         vah264enc (iGPU)  sw      vah264enc
     flash logic, tracker, JSON                  CPU (gvapython callback, always)
+
+* auto = decodebin3: picks the iGPU (VA-API) decoder when there is one. The explicit va path
+  (vah264dec + vapostproc) was slower on the Core Ultra 7 165U, hung once and changed results.
 
 "config" = keep what config.yaml says. Flash logic and the tracker are small numpy code and stay
 on the CPU in the gvapython callback (src/runners/gva_callback.py), same logic as the dev runner.
@@ -35,8 +38,8 @@ CALLBACK = Path(__file__).with_name("gva_callback.py")
 
 # --devices presets: (decode, detect, clip, siren, encoder)
 PRESETS = {
-    "split": ("va", "GPU", "NPU", "CPU", "vah264enc"),
-    "gpu": ("va", "GPU", "GPU", "CPU", "vah264enc"),
+    "split": ("auto", "GPU", "NPU", "CPU", "vah264enc"),
+    "gpu": ("auto", "GPU", "GPU", "CPU", "vah264enc"),
     "cpu": ("cpu", "CPU", "CPU", "CPU", "sw"),
     "config": ("auto", None, None, None, "vah264enc"),
 }
@@ -76,7 +79,8 @@ def build_pipeline(video: Path, out_dir: Path, config: Path, fps: float,
     interval = 1 if tracker == "ours" else d.inference_interval
     out_video = out_dir / f"{video.stem}_annotated.mp4"
     overrides = {k: v for k, v in (("classifier.device", clip_device), ("siren.device", siren_device),
-                                    ("lightbar.device", lightbar_device)) if v}
+                                    ("lightbar.device", lightbar_device),
+                                    ("detector.device", device)) if v}  # detector: only shown on the video
     overrides.update(extra_overrides or {})
     kwarg = json.dumps({"config": str(config), "jsonl": str(out_dir / f"{video.stem}.jsonl"), "fps": fps,
                         "video": str(video), "tracker": tracker, "overrides": overrides})

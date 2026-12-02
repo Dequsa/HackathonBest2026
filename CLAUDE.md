@@ -4,8 +4,9 @@
 
 > **Branches:** `cyprian-up-to-date` holds the complete project (DL Streamer pipeline, lightbar model,
 > video overlay, siren) and is to become the main branch. `main-v2` is the previous main; the old `main`
-> is legacy. The web UI was removed (it ran the CPU dev runner, not DL Streamer); the overlay on the
-> output video (`src/output/hud.py`) shows the same data.
+> is legacy. The old web UI (CPU dev runner) was removed; the live UI in `src/ui/` (`./run_on_intel.sh --ui`)
+> watches the real DL Streamer run in real time. The overlay on the output video (`src/output/hud.py`)
+> shows the same data.
 
 Edge AI Challenge hackathon: real-time **active emergency vehicle detection** on dashcam video, running locally on Intel hardware (CPU / iGPU / NPU). No cloud inference.
 

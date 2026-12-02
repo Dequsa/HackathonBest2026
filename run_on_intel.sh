@@ -8,6 +8,8 @@
 #   ./run_on_intel.sh --play each             # play each video right after its clip
 #   ./run_on_intel.sh --play end              # play all videos at the end (default: no playback)
 #   ./run_on_intel.sh --build                 # force an image rebuild first
+#   ./run_on_intel.sh --ui                    # live web UI instead: open http://localhost:8765, pick a
+#                                             #   clip, it plays in real time with the detections
 #
 # Devices: the split saved by ./setup_intel.sh (.intel_devices) if present, else --devices split
 # (decode + YOLO + encode on the iGPU, CLIP on the NPU, siren + flash logic on the CPU).
@@ -20,6 +22,7 @@ IMAGE="${IMAGE:-emergency-dls}"
 OUT="out/intel_$(date +%Y%m%d_%H%M)"
 PLAY="none"
 BUILD=0
+UI=0
 DEVICES=""
 clips=()
 flags=()
@@ -30,7 +33,8 @@ while [[ $# -gt 0 ]]; do
     --out) OUT="$2"; shift 2 ;;
     --build) BUILD=1; shift ;;
     --devices) DEVICES="$2"; shift 2 ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    --ui) UI=1; shift ;;
+    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
     --*) flags+=("$1"); if [[ $# -gt 1 && "$2" != --* && ! -f "$2" ]]; then flags+=("$2"); shift; fi; shift ;;
     *) clips+=("$1"); shift ;;
   esac
@@ -93,6 +97,17 @@ elif [[ -s .intel_devices ]]; then
   read -r -a dev_flags < <(grep -v '^#' .intel_devices | head -1)
 else
   dev_flags=(--devices split)
+fi
+
+if [[ $UI -eq 1 ]]; then  # live web UI: the same DL Streamer pipeline, played in real time in the browser
+  ui_flags=(--out "$OUT")
+  if [[ "${dev_flags[0]}" == "--devices" ]]; then
+    ui_flags+=(--devices "${dev_flags[1]}")
+  else
+    ui_flags+=(--runner-args "${dev_flags[*]}")  # the split saved by setup_intel.sh, preset "saved" in the UI
+  fi
+  [[ ${#flags[@]} -gt 0 ]] && echo "   (ignored with --ui: ${flags[*]})"
+  exec ./run.sh --ui "${ui_flags[@]}"
 fi
 
 trap 'echo; echo "== stopped (Ctrl+C); results so far in $OUT"; exit 130' INT

@@ -38,6 +38,24 @@ and the reason (Hz, cycles, left/right correlation), the lightbar box, and the f
 ./run.sh clips/x.mp4 --print   # one clip; --print shows the gst-launch pipeline
 ```
 
+**Live demo UI (real time):** `./run_on_intel.sh --ui`, then open http://localhost:8765. Pick a clip and
+press run: the DL Streamer pipeline processes it at the clip's own frame rate, like a dashcam feed
+(`--realtime`: `identity sync=true` after decode), and the browser plays the annotated frames as they
+come out, with the decision next to them: EMERGENCY ACTIVE / CLEAR, pipeline FPS, whether it keeps up
+with real time, time to first alert, each alerting vehicle (confidence, Hz, cycles, CLIP p, lightbar box),
+the frame's JSON and an alert timeline. "sound" plays the clip's audio in sync. Click or drag the
+**timeline** to look at any processed frame with its info, while the run goes on or after it ends:
+space plays / pauses the recording from there at clip speed (up to the live frame), ← → step a frame
+(shift: 1 s), l jumps back to live. **Click a vehicle** (its card or the vehicle in the video) to see why it
+alerts: each detector's numbers against its threshold (blue roof lights, whole-box brightness, red +
+blue pass, CLIP p with its low/high bands, lightbar model, siren), the rule that decided, the
+confidence formula, a zoomed crop with the roof band and lightbar box, and the light curve of the
+last second (`src/ui/explain.py`, read-only: it never changes a decision). The usual
+`<clip>_annotated.mp4` + `<clip>.jsonl` are still written (to `out/intel_<date>/`), also when stopped.
+Uncheck "real-time" to run as fast as the hardware allows. Same UI without Docker (dev runner, CPU):
+`uv run python -m src.ui.server --runner dev`. How it works: `src/ui/` (the callback streams each
+frame + info to the server over a local socket from a background thread; it never slows the pipeline).
+
 Per-stage flags of `src/runners/dls.py` (pass through the scripts): `--devices split|gpu|cpu|config`,
 `--decode auto|va|cpu` (default auto = decodebin3), `--detect-device`, `--clip-device`, `--lightbar-device`,
 `--siren-device`, `--encoder vah264enc|sw|none`, `--set section.key=value`.

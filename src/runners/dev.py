@@ -1,12 +1,15 @@
 """Dev runner: OpenCV decode/encode + OpenVINO on CPU. Works on macOS.
 
     python -m src.runners.dev clips/input.mp4 --out out/
+    python -m src.runners.dev clips/input.mp4 --realtime --live 127.0.0.1:9000   # for src/ui/server.py
 """
 
 from __future__ import annotations
 
 import argparse
+import signal
 import sys
+import threading
 from dataclasses import replace
 from pathlib import Path
 
@@ -17,7 +20,7 @@ from src.config import load_config
 from src.detect.lightbar import open_lightbar_stage
 from src.detect.yolo import YoloDetector
 from src.flash import FlashState, analyze_frame, prune
-from src.fps import FpsMeter
+from src.fps import FpsMeter, Pacer
 from src.output import JsonlWriter, build_record, make_hud, validate_record
 from src.tracking import IouTracker
 
@@ -27,7 +30,7 @@ WINDOW = "emergency detection (q: quit, space: pause)"
 
 def run(video: Path, out_dir: Path, config_path: Path, device: str | None, validate: bool,
         ignore_regions: tuple[tuple[float, float, float, float], ...] = (), show: bool = False,
-        show_width: int = 960) -> int:
+        show_width: int = 960, realtime: bool = False, live: str = "") -> int:
     cfg = load_config(config_path)
     if ignore_regions:
         cfg = replace(cfg, flash=replace(cfg.flash, ignore_regions=cfg.flash.ignore_regions + ignore_regions))
@@ -62,14 +65,25 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
 
         decider = EmergencyDecider(cfg, src_fps)
     hud = make_hud(cfg, src_fps, decider, lightbar, siren=listener is not None, detector_device=det_cfg.device)
+    feed = None
+    if live:  # web UI (src/ui/server.py): annotated frames + info, sent from a background thread
+        from src.ui.explain import explain
+        from src.ui.feed import LiveFeed, frame_info
+
+        feed = LiveFeed(live)
     meter = FpsMeter()
     fps: float | None = None
+    pacer = Pacer(src_fps) if realtime else None
     first_alert: int | None = None
     alerts = 0
 
+    stop = threading.Event()  # Ctrl+C / UI stop: finish the current frame, then close the MP4 + JSONL
+    old_sigint = signal.signal(signal.SIGINT, lambda *_: stop.set())
     with JsonlWriter(out_json) as jw:
         idx = 0
-        while True:
+        while not stop.is_set():
+            if pacer:  # live-camera pacing: frame idx is not available before idx / fps
+                pacer.wait(idx)
             ok, frame = cap.read()
             if not ok:
                 break
@@ -106,6 +120,9 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
 
             hud.draw(frame, result, record, fps if cfg.output.fps_overlay else None, cfg.output.draw_all_tracks)
             writer.write(frame)
+            if feed is not None:
+                details = explain(result, cfg, frame.shape, idx, decider, state, hints)
+                feed.publish(frame, frame_info(idx, src_fps, fps, result, record, hud, details))
             fps = meter.tick()  # measured after encode -> whole pipeline
             idx += 1
             if show:  # live view of the annotated frames; q / Esc stops, space pauses
@@ -119,6 +136,9 @@ def run(video: Path, out_dir: Path, config_path: Path, device: str | None, valid
                 if key in (ord("q"), 27):
                     break
 
+    signal.signal(signal.SIGINT, old_sigint)
+    if feed is not None:
+        feed.close({"frames": idx, "first_alert": first_alert})
     if show:
         cv2.destroyAllWindows()
     cap.release()
@@ -146,11 +166,16 @@ def main(argv: list[str] | None = None) -> int:
                         "e.g. 0.86,0,1,0.11 for a top-right logo")
     p.add_argument("--show", action="store_true", help="live window with the annotated frames")
     p.add_argument("--show-width", type=int, default=960, help="width of the live window in px")
+    p.add_argument("--realtime", action="store_true",
+                   help="process at the clip's own frame rate (like a live camera) instead of as fast as possible")
+    p.add_argument("--live", default="", metavar="HOST:PORT",
+                   help="stream annotated frames + info to the web UI (python -m src.ui.server)")
     a = p.parse_args(argv)
     regions = tuple(tuple(float(x) for x in r.split(",")) for r in a.ignore_region)
     if any(len(r) != 4 for r in regions):
         p.error("--ignore-region needs four comma-separated numbers")
-    return run(a.video, a.out, a.config, a.device, not a.no_validate, regions, a.show, a.show_width)
+    return run(a.video, a.out, a.config, a.device, not a.no_validate, regions, a.show, a.show_width,
+               a.realtime, a.live)
 
 
 if __name__ == "__main__":

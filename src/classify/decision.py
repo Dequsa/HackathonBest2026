@@ -113,6 +113,7 @@ class EmergencyDecider:
         self._job: tuple[list[int], list] | None = None  # CLIP run in flight (classifier.async_clip)
         self.spill_frame: dict[int, int] = {}  # track -> last frame its light looked like spill
         self._last_tracks: list[VehicleResult] = []
+        self.last_red: dict[int, VehicleResult] = {}  # red + blue pass of the last frame (UI explanation)
 
     def step(self, frame: np.ndarray, boxes: Sequence[Box], track_ids: Sequence[int],
              siren: bool = False, hints: Mapping[int, LightbarHint] | None = None) -> FrameResult:
@@ -176,6 +177,7 @@ class EmergencyDecider:
                 del cache[tid]
         self.frame_idx += 1
         self._last_tracks = blue.all_tracks
+        self.last_red = red_by_id
         return FrameResult(bool(reported), reported, blue.all_tracks, siren)
 
     def _filter(self, frame: np.ndarray, reported: list[VehicleResult], tracks: list[VehicleResult],

@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>akcja-spucha live</title>
+<style>
+:root{--bg:#121314;--bar:#1b1c1e;--line:#33363a;--txt:#eceff1;--grey:#8b9096;--green:#4fd46a;--red:#ff4040;
+  --orange:#ffa53a;--blue:#3d9bff;--yellow:#ffe14d}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);
+  font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+button,select{font:inherit;color:var(--txt);background:#26282b;border:1px solid var(--line);padding:3px 10px;border-radius:4px}
+button{cursor:pointer}button:hover{background:#30333a}button:disabled{opacity:.45;cursor:default}
+#go{background:#1f5f30;border-color:#2f8a46}#go:hover{background:#277a3c}
+label{cursor:pointer;color:var(--grey)}
+#top{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:var(--bar);border-bottom:1px solid var(--line)}
+#clip{max-width:420px}
+#status{margin-left:auto;color:var(--grey)}
+#wrap{display:grid;grid-template-columns:minmax(0,1fr) 400px;height:calc(100% - 47px)}
+@media(max-width:1000px){#wrap{grid-template-columns:1fr;height:auto}}
+#left{display:flex;flex-direction:column;min-width:0;min-height:0}
+#view{position:relative;flex:1;min-height:300px;background:#000;display:grid;place-items:center;
+  border:3px solid transparent;transition:border-color .15s}
+#view.on{border-color:var(--red)}
+#video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#empty{color:var(--grey)}
+#badge{position:absolute;top:8px;right:10px;padding:2px 8px;border-radius:4px;font-weight:700;font-size:12px;display:none}
+#badge.live{display:block;background:#7a1a1a;color:#fff}
+#badge.review{display:block;background:#5a4510;color:var(--yellow)}
+#tlwrap{padding:6px 10px 8px;background:var(--bar);border-top:1px solid var(--line)}
+#ctrl{display:flex;gap:6px;align-items:center;margin-bottom:6px;color:var(--grey)}
+#ctrl button{padding:1px 8px;white-space:nowrap}
+#live{color:#fff;background:#5a1515;border-color:#8a2a2a}
+#pos{margin-left:6px;color:var(--txt);white-space:nowrap}
+#keys{margin-left:auto;font-size:11px;text-align:right;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tl{display:block;width:100%;height:22px;background:#232528;border-radius:3px;cursor:pointer;touch-action:none}
+#tlcap{display:flex;justify-content:space-between;color:var(--grey);font-size:11px;margin-top:3px}
+#panel{border-left:1px solid var(--line);padding:12px;overflow:auto;min-width:0}
+#state{font-size:22px;font-weight:700;padding:10px 12px;border-radius:6px;background:#1d3a24;color:var(--green);text-align:center;letter-spacing:.5px}
+#state.on{background:#4a1515;color:#fff;animation:blink 1s steps(2) infinite}
+#state.on.still{animation:none}
+@keyframes blink{50%{background:#7a1a1a}}
+#state.idle{background:#232528;color:var(--grey);animation:none}
+.grid{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:12px 0}
+.k{color:var(--grey)}.v{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ok{color:var(--green)}.bad{color:var(--red)}.warn{color:var(--orange)}.mut{color:var(--grey)}
+h3{font-size:12px;color:var(--grey);font-weight:400;text-transform:uppercase;letter-spacing:1px;margin:14px 0 6px;border-bottom:1px solid var(--line);padding-bottom:3px}
+.card{border:1px solid #6b2323;background:#2a1414;border-radius:5px;padding:7px 9px;margin-bottom:6px}
+.card b{color:#ff8080}
+.conf{height:5px;background:#3a2020;border-radius:3px;margin:5px 0}
+.conf i{display:block;height:100%;background:var(--red);border-radius:3px}
+.sus{color:var(--orange)}
+pre{margin:0;background:#191a1c;border:1px solid var(--line);border-radius:4px;padding:6px;max-height:160px;overflow:auto;
+  font:inherit;font-size:11px;white-space:pre-wrap;word-break:break-all;color:#b9c0c7}
+#log{max-height:140px;color:var(--grey)}
+#ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#video{cursor:crosshair}
+.card,.susrow{cursor:pointer}
+.card:hover{border-color:#a33}.card.sel{border-color:var(--yellow);box-shadow:0 0 0 1px var(--yellow)}
+.susrow:hover{text-decoration:underline}.susrow.sel{color:var(--yellow)}
+.hint{color:var(--grey);font-size:11px;margin:-2px 0 6px}
+#dWrap{border:1px solid var(--yellow);border-radius:6px;padding:8px 10px;margin:10px 0;background:#1a1810}
+#dHead{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+#dTitle{font-weight:700;color:var(--yellow);flex:1}
+#dClose{padding:0 8px}
+#crop{display:block;width:100%;height:150px;background:#000;border-radius:4px;margin-bottom:8px}
+.verdict{padding:6px 8px;border-radius:4px;margin-bottom:6px;white-space:normal}
+.verdict.yes{background:#4a1515}.verdict.no{background:#232528;color:var(--grey)}
+.stage{border-top:1px solid var(--line);padding:6px 0 4px;white-space:normal}
+.stage .t{color:var(--txt);margin-bottom:2px}.stage .t i{font-style:normal;color:var(--grey)}
+.chk{display:grid;grid-template-columns:14px 1fr auto auto;gap:0 8px;font-size:12px}
+.chk .n{color:var(--grey)}.chk .lim{color:var(--grey)}
+.pbar{position:relative;height:8px;background:#2a2c30;border-radius:4px;margin:4px 0 2px}
+.pbar i{position:absolute;top:0;bottom:0;left:0;border-radius:4px;background:var(--orange)}
+.pbar b{position:absolute;top:-2px;bottom:-2px;width:2px;background:#fff}
+#spark{display:block;width:100%;height:80px;background:#191a1c;border:1px solid var(--line);border-radius:4px;margin-top:6px}
+.legend{font-size:11px;color:var(--grey);margin-top:2px}
+</style>
+</head>
+<body>
+<div id="top">
+  <select id="clip" title="clip"></select>
+  <select id="devices" title="DL Streamer device preset"></select>
+  <label title="process at the clip's own speed, like a live dashcam"><input type="checkbox" id="rt" checked> real-time</label>
+  <label title="play the clip's audio in sync with the frames"><input type="checkbox" id="snd"> sound</label>
+  <button id="go">&#9654; run</button>
+  <button id="stop" title="end the run (the MP4 and JSONL are written)">&#9632; stop</button>
+  <span id="status">connecting…</span>
+</div>
+<div id="wrap">
+  <div id="left">
+    <div id="view"><span id="empty">pick a clip and press run</span><img id="video" alt="" hidden><canvas id="ov"></canvas><span id="badge"></span></div>
+    <div id="tlwrap">
+      <div id="ctrl">
+        <button id="back" title="previous frame (←, shift: 1 s)">&#9664;&#9664;</button>
+        <button id="play" title="play / pause the recording from here (space)">&#9654;</button>
+        <button id="fwd" title="next frame (→, shift: 1 s)">&#9654;&#9654;</button>
+        <button id="live" title="back to the live frame (l)">&#9679; LIVE</button>
+        <span id="pos"></span>
+        <span id="keys">click / drag the timeline · space play/pause · ← → step (shift: 1 s) · l live</span>
+      </div>
+      <canvas id="tl" height="22"></canvas>
+      <div id="tlcap"><span>0 s</span><span id="tlinfo">alert timeline (red = emergency active)</span><span id="tlend"></span></div>
+    </div>
+  </div>
+  <div id="panel">
+    <div id="state" class="idle">IDLE</div>
+    <div class="grid">
+      <span class="k">clip</span><span class="v" id="sClip">-</span>
+      <span class="k">frame</span><span class="v" id="sFrame">-</span>
+      <span class="k">video time</span><span class="v" id="sTime">-</span>
+      <span class="k">pipeline FPS</span><span class="v" id="sFps">-</span>
+      <span class="k">real-time</span><span class="v" id="sLag">-</span>
+      <span class="k">first alert</span><span class="v" id="sTtal">-</span>
+      <span class="k">alert frames</span><span class="v" id="sAlerts">-</span>
+      <span class="k">tracks</span><span class="v" id="sTracks">-</span>
+      <span class="k">siren</span><span class="v" id="sSiren">-</span>
+      <span class="k">devices</span><span class="v" id="sDev">-</span>
+    </div>
+    <h3>alerting vehicles</h3>
+    <div class="hint">click a vehicle (here or in the video) to see why it alerts</div>
+    <div id="vehicles" class="mut">none</div>
+    <div id="dWrap" hidden>
+      <div id="dHead"><span id="dTitle"></span><button id="dClose" title="close (esc)">&times;</button></div>
+      <canvas id="crop"></canvas>
+      <div id="detail"></div>
+      <canvas id="spark"></canvas>
+      <div class="legend"><span id="sparkOf">blue</span> light in the roof band, last ~1 s: <span style="color:#fff">total</span> ·
+        <span style="color:#3d9bff">left half</span> · <span style="color:#ff5ad2">right half</span> ·
+        <span style="color:#ffa53a">whole-box brightness</span></div>
+    </div>
+    <h3>suspects (CLIP looked, not flashing)</h3><div id="suspects" class="mut">none</div>
+    <h3>this frame's JSON</h3><pre id="json">{}</pre>
+    <h3>runner log</h3><pre id="log"></pre>
+  </div>
+</div>
+<script>
+// Frames are fetched one at a time (never a stream): /live.jpg waits for the next live frame,
+// /frame/<n>.jpg is a stored one; both carry that frame's info in the X-Info header.
+const $ = id => document.getElementById(id);
+const video = $("video"), tl = $("tl"), audio = new Audio();
+let timeline = new Uint8Array(0), total = 0, srcFps = 30, runId = null, run = {}, liveInfo = null;
+// mode "live": follow the newest frame; "review": a recorded frame (cursor), playing or not
+let mode = "live", cursor = null, playing = null, shownUrl = null, liveFrame = -1, liveGen = 0;
+let selected = null, current = null, lastDetail = null;  // clicked track id, info on screen, its last detail
+
+async function init() {
+  const r = await (await fetch("/api/clips")).json();
+  $("clip").innerHTML = r.clips.map(c => `<option>${esc(c)}</option>`).join("");
+  if (r.runner === "dls") {
+    $("devices").innerHTML = r.presets.map(p => `<option ${p === r.default_devices ? "selected" : ""}
+      ${p === "saved" ? `title="${esc(r.saved)}"` : ""}>${p}</option>`).join("");
+  } else $("devices").hidden = true;
+  const ev = new EventSource("/events");
+  ev.onmessage = e => update(JSON.parse(e.data));
+  ev.onerror = () => $("status").textContent = "server connection lost, retrying…";
+  liveLoop();
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const lastFrame = () => timeline.length - 1;
+const isRunning = () => ["running", "starting", "stopping"].includes(run.status);
+
+// ---- show one frame: picture + its own info (always the same frame) --------------------------
+async function fetchFrame(url) {
+  const res = await fetch(url, {cache: "no-store"});
+  if (res.status !== 200) return null;
+  const info = JSON.parse(res.headers.get("X-Info") || "null");
+  return {info, blob: await res.blob()};
+}
+function show(f) {
+  const url = URL.createObjectURL(f.blob), old = shownUrl;
+  shownUrl = url;
+  video.onload = () => drawCrop();
+  video.src = url; video.hidden = false; $("empty").hidden = true;
+  if (old) setTimeout(() => URL.revokeObjectURL(old), 1000);
+  if (f.info) render(f.info);
+}
+
+// live: ask for the next frame as soon as the last one arrived (one request at a time)
+async function liveLoop() {
+  for (;;) {
+    if (mode !== "live" || runId == null) { await sleep(100); continue; }
+    const gen = liveGen;
+    try {
+      const f = await fetchFrame(`/live.jpg?after=${liveFrame}&run=${encodeURIComponent(runId)}`);
+      if (!f) { await sleep(200); continue; }       // nothing new yet (or the run ended)
+      if (gen !== liveGen || mode !== "live") continue;  // switched to review / new run meanwhile
+      if (f.info && f.info.run !== String(runId)) continue;
+      liveFrame = f.info.frame;
+      show(f);
+    } catch (e) { await sleep(1000); }
+  }
+}
+
+// review: the newest wanted frame wins, one request at a time
+let wanted = null, loading = false;
+async function showStored(f) {
+  wanted = f;
+  if (loading) return;
+  loading = true;
+  try {
+    while (wanted != null) {
+      const want = wanted; wanted = null;
+      const fr = await fetchFrame(`/frame/${want}.jpg`).catch(() => null);
+      if (fr && mode === "review") show(fr);
+    }
+  } finally { loading = false; }
+}
+
+// ---- top buttons ---------------------------------------------------------------------------
+$("go").onclick = async () => {
+  const clip = $("clip").value;
+  if (!clip) return;
+  goLive();
+  await fetch("/api/run", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({clip, realtime: $("rt").checked, devices: $("devices").value})});
+};
+$("stop").onclick = () => fetch("/api/stop", {method: "POST"});
+$("snd").onchange = () => { if (!$("snd").checked) audio.pause(); };
+
+// ---- timeline controls ---------------------------------------------------------------------
+$("live").onclick = () => goLive();
+$("play").onclick = () => playing ? stopPlay() : startPlay();
+$("back").onclick = e => step(e.shiftKey ? -Math.round(srcFps) : -1);
+$("fwd").onclick = e => step(e.shiftKey ? Math.round(srcFps) : 1);
+addEventListener("keydown", e => {
+  if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT" || e.metaKey || e.ctrlKey) return;
+  const k = e.key, big = e.shiftKey ? Math.round(srcFps) : 1;
+  if (e.target.tagName === "BUTTON") e.target.blur();  // else space would also press run / stop
+  if (k === "ArrowLeft") step(-big);
+  else if (k === "ArrowRight") step(big);
+  else if (k === " " || k === "k" || k === "K") $("play").click();
+  else if (k === "l" || k === "L" || k === "End") goLive();
+  else return;
+  e.preventDefault();
+});
+
+let dragging = false;
+function frameAt(e) {
+  const r = tl.getBoundingClientRect(), n = Math.max(total, timeline.length, 1);
+  return Math.round((e.clientX - r.left) / r.width * n);
+}
+tl.onpointerdown = e => {
+  if (!timeline.length) return;
+  dragging = true; tl.setPointerCapture(e.pointerId); stopPlay(); seek(frameAt(e));
+};
+tl.onpointermove = e => {
+  const f = frameAt(e);
+  tl.title = `${(f / srcFps).toFixed(2)} s  (frame ${f})` + (f > lastFrame() ? "  not processed yet" : "");
+  if (dragging) seek(f);
+};
+tl.onpointerup = tl.onpointercancel = () => dragging = false;
+
+function seek(f) {
+  if (!timeline.length) return;
+  f = Math.max(0, Math.min(lastFrame(), f));
+  if (isRunning() && f >= lastFrame() && !playing) return goLive();  // the newest frame = live
+  mode = "review"; cursor = f;
+  showStored(f);
+  draw();
+}
+function step(d) { stopPlay(); seek((mode === "live" ? (liveInfo ? liveInfo.frame : lastFrame()) : cursor) + d); }
+function startPlay() {
+  if (!timeline.length) return;
+  if (mode === "live") {  // space while live: replay the last 5 s
+    if (isRunning()) { mode = "review"; cursor = Math.max(0, lastFrame() - Math.round(5 * srcFps)); }
+    else { mode = "review"; cursor = 0; }
+  }
+  if (cursor >= lastFrame() && !isRunning()) cursor = 0;  // finished run at its end: from the start
+  const f0 = cursor, t0 = performance.now();
+  playing = setInterval(() => {
+    const f = f0 + Math.floor((performance.now() - t0) / 1000 * srcFps);
+    if (f >= lastFrame()) {
+      if (isRunning()) return goLive();  // caught up with the pipeline
+      cursor = lastFrame(); stopPlay(); showStored(cursor); return;
+    }
+    if (f !== cursor) { cursor = f; showStored(f); draw(); }
+  }, 1000 / 60);
+  draw();
+}
+function stopPlay() { if (playing) { clearInterval(playing); playing = null; audio.pause(); } draw(); }
+function goLive() {
+  stopPlay();
+  mode = "live"; cursor = null; wanted = null;
+  liveFrame = -1; liveGen++;  // fetch the newest frame right away
+  draw();
+}
+
+// ---- server events: run status, timeline, log ----------------------------------------------
+function update(m) {
+  run = m.run;
+  const info = m.info || {};
+  if (run.started !== runId && run.started != null) {  // new run (or page just opened)
+    const fresh = runId !== null;
+    runId = run.started; timeline = new Uint8Array(0); total = run.total || 0; liveInfo = null;
+    if (run.clip) $("clip").value = run.clip;
+    if (fresh || mode !== "live") goLive(); else { liveFrame = -1; liveGen++; }
+  }
+  const tlBytes = m.tl || "";  // 1 = clear, 2 = active, from frame tl_from on
+  if (tlBytes.length) {
+    const need = m.tl_from + tlBytes.length;
+    if (need > timeline.length) { const t = new Uint8Array(need); t.set(timeline); timeline = t; }
+    for (let i = 0; i < tlBytes.length; i++) timeline[m.tl_from + i] = tlBytes.charCodeAt(i);
+  }
+  if (info.frame !== undefined) { liveInfo = info; srcFps = info.src_fps || 30; }
+  $("go").disabled = isRunning(); $("stop").disabled = !isRunning();
+  const st = {idle: "idle", starting: "starting… (loading models)", running: "running", stopping: "stopping…",
+              stopped: "stopped", done: "finished", failed: `failed (exit ${run.exit_code})`}[run.status] || run.status;
+  $("status").textContent = run.clip ? `${st}  ·  ${run.runner === "dls" ? "DL Streamer " + (run.devices || "") : run.devices}`
+                                     + (run.realtime ? "  ·  real-time" : "  ·  max speed") : st;
+  $("status").className = run.status === "failed" ? "bad" : "";
+  $("sClip").textContent = run.clip || "-"; $("sClip").title = run.cmd || "";
+  $("log").textContent = (m.log || []).join("\n"); $("log").scrollTop = 1e9;
+  if (!liveInfo) {
+    $("state").className = "idle";
+    $("state").textContent = {starting: "LOADING MODELS…", failed: "FAILED (see log)", stopped: "STOPPED"}[run.status] || "IDLE";
+    if (run.status === "starting") { video.hidden = true; $("empty").hidden = false; $("empty").textContent = "loading models…"; }
+  }
+  if (!isRunning() && mode === "live") audio.pause();
+  $("tlinfo").textContent = run.status === "done" || run.status === "stopped"
+    ? `${run.status}: video + JSONL written · click the timeline or press space to watch it again`
+    : "alert timeline (red = emergency active) · click to look back";
+  draw();
+}
+
+// ---- panel for the frame on screen ---------------------------------------------------------
+function render(info) {
+  const active = !!info.active, rev = mode === "review";
+  $("state").className = active ? "on" + (rev && !playing ? " still" : "") : "";
+  $("state").textContent = active ? "EMERGENCY ACTIVE" : "CLEAR";
+  $("view").classList.toggle("on", active);
+  $("sFrame").textContent = `${info.frame}${total ? " / " + total : ""}` + (info.size ? `   (${info.size[0]}×${info.size[1]})` : "");
+  $("sTime").textContent = `${info.t.toFixed(2)} s` + (total ? ` / ${(total / srcFps).toFixed(1)} s` : "");
+  $("sFps").textContent = info.fps == null ? "…" : `${info.fps.toFixed(1)}   (clip ${srcFps.toFixed(0)} fps)`;
+  const lag = info.lag || 0;
+  $("sLag").innerHTML = rev ? `<span class="mut">${playing ? "replay" : "review"} (${lag <= 0.5 ? "was keeping up" : lag.toFixed(1) + " s behind then"})</span>`
+    : !run.realtime ? `<span class="mut">off (max speed${lag < 0 ? `, ${(-lag).toFixed(1)} s ahead` : ""})</span>`
+    : lag <= 0.5 ? `<span class="ok">✓ keeping up</span>` : `<span class="warn">${lag.toFixed(1)} s behind</span>`;
+  $("sTtal").innerHTML = info.first_alert == null ? "-" :
+    `<span class="warn">${(info.first_alert / srcFps).toFixed(2)} s</span> (frame ${info.first_alert})`;
+  let n = 0; for (let i = 0; i <= Math.min(info.frame, lastFrame()); i++) n += timeline[i] === 2;
+  $("sAlerts").textContent = `${n} / ${info.frame + 1}`;
+  $("sTracks").textContent = info.tracks;
+  $("sSiren").innerHTML = info.siren ? `<span class="warn">heard</span>` : "-";
+  $("sDev").textContent = info.devices || "-"; $("sDev").title = info.devices || "";
+  current = info;
+  $("vehicles").innerHTML = info.vehicles.length ? info.vehicles.map(v => `<div class="card${v.id === selected ? " sel" : ""}" data-id="${v.id}">
+      <b>track ${v.id}</b> · confidence <b>${v.confidence.toFixed(2)}</b>${v.clip_p != null ? ` · CLIP ${v.clip_p.toFixed(2)}` : ""}
+      <div class="conf"><i style="width:${(v.confidence * 100).toFixed(0)}%"></i></div>
+      ${v.hz.toFixed(1)} Hz · ${v.cycles} cycles${v.lr != null ? ` · L/R ${v.lr >= 0 ? "+" : ""}${v.lr.toFixed(2)}` : ""}${v.source ? " · " + v.source : ""}<br>
+      <span class="mut">box [${v.box.join(", ")}]<br>lightbar ${v.lightbar ? `[${v.lightbar.join(", ")}] (${v.lightbar_src})` : "-"}</span></div>`).join("")
+    : `<span class="mut">none</span>`;
+  $("suspects").innerHTML = info.suspects.length ? info.suspects.map(s =>
+      `<span class="sus susrow${s.id === selected ? " sel" : ""}" data-id="${s.id}">track ${s.id}: CLIP ${s.clip_p.toFixed(2)} (${s.tier})</span>`).join("<br>")
+    : `<span class="mut">none</span>`;
+  renderDetail(info);
+  drawOverlay(info);
+  $("json").textContent = JSON.stringify(info.record);
+  syncAudio(info);
+  draw();
+}
+
+function syncAudio(info) {  // the clip's sound follows the frame on screen
+  const moving = mode === "live" ? run.status === "running" : !!playing;
+  if (!$("snd").checked || !run.clip || !moving) { audio.pause(); return; }
+  const want = "/clip/" + encodeURIComponent(run.clip);
+  if (!audio.src.endsWith(want)) audio.src = want;
+  if (Math.abs(audio.currentTime - info.t) > 0.35) audio.currentTime = info.t;
+  if (audio.paused) audio.play().catch(() => {});
+}
+
+// ---- timeline drawing + control state ------------------------------------------------------
+function draw() {
+  const w = tl.clientWidth, h = 22, dpr = devicePixelRatio || 1;
+  if (tl.width !== w * dpr) { tl.width = w * dpr; tl.height = h * dpr; }
+  const c = tl.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
+  const n = Math.max(total, timeline.length, 1), x = f => f / n * w;
+  c.fillStyle = "#2f4a36"; c.fillRect(0, 0, x(timeline.length), h);
+  c.fillStyle = "#ff4040";
+  for (let i = 0; i < timeline.length; i++) if (timeline[i] === 2) c.fillRect(x(i), 0, Math.max(1, w / n), h);
+  if (liveInfo && liveInfo.first_alert != null) { c.fillStyle = "#ffa53a"; c.fillRect(x(liveInfo.first_alert) - 1, 0, 2, 5); }
+  if (timeline.length) { c.fillStyle = "#fff"; c.fillRect(x(lastFrame()) - 1, 0, 2, h); }
+  if (mode === "review" && cursor != null) {
+    c.fillStyle = "#ffe14d"; c.fillRect(x(cursor) - 1.5, 0, 3, h);
+    c.beginPath(); c.moveTo(x(cursor) - 5, 0); c.lineTo(x(cursor) + 5, 0); c.lineTo(x(cursor), 6); c.fill();
+  }
+  $("tlend").textContent = total ? `${(total / srcFps).toFixed(1)} s` : "";
+  // Only touch the DOM when something changed: this runs on every frame, and replacing a button's
+  // content between mouse-down and mouse-up makes the browser drop the click.
+  const rev = mode === "review", has = timeline.length > 0;
+  for (const id of ["back", "fwd", "play"]) if ($(id).disabled !== !has) $(id).disabled = !has;
+  set($("play"), "innerHTML", playing ? "&#10074;&#10074;" : "&#9654;");
+  if ($("live").hidden !== (!rev || !isRunning())) $("live").hidden = !rev || !isRunning();
+  const f = rev ? cursor : (liveInfo ? liveInfo.frame : null);
+  set($("pos"), "textContent", f == null ? "" : `${rev ? (playing ? "replay" : "review") : (isRunning() ? "live" : "end")}  ${(f / srcFps).toFixed(2)} s  frame ${f}`);
+  const b = $("badge");
+  const [cls, txt] = !has ? ["", ""] : rev ? ["review", playing ? "REPLAY" : "REVIEW"] : isRunning() ? ["live", "● LIVE"] : ["", ""];
+  set(b, "className", cls); set(b, "textContent", txt);
+}
+function set(el, prop, value) { if (el["_" + prop] !== value) { el["_" + prop] = value; el[prop] = value; } }
+// Timeline buttons never take keyboard focus: space is the play/pause key, and a focused button
+// would also "click" on space, toggling twice.
+for (const id of ["back", "play", "fwd", "live"]) $(id).addEventListener("mousedown", e => e.preventDefault());
+addEventListener("resize", () => { draw(); if (current) drawOverlay(current); });
+
+// ---- vehicle detail: click a card, a suspect or the vehicle in the video ---------------------
+// pointerdown, not click: the lists are rebuilt on every frame, which can swallow a click.
+function select(id) {
+  selected = id === selected ? null : id; lastDetail = null;
+  if (current) render(current);
+}
+for (const id of ["vehicles", "suspects"]) $(id).addEventListener("pointerdown", e => {
+  const el = e.target.closest("[data-id]"); if (el) select(+el.dataset.id);
+});
+$("dClose").addEventListener("pointerdown", e => { e.preventDefault(); selected = null; if (current) render(current); });
+addEventListener("keydown", e => { if (e.key === "Escape" && selected != null) { selected = null; if (current) render(current); } });
+function imageRect(info) {  // where the frame is drawn inside the <img> (object-fit: contain)
+  const W = video.clientWidth, H = video.clientHeight, [fw, fh] = info.size || [1, 1];
+  const k = Math.min(W / fw, H / fh);
+  return {x: (W - fw * k) / 2, y: (H - fh * k) / 2, k};
+}
+video.addEventListener("pointerdown", e => {
+  if (!current || !current.size) return;
+  const r = imageRect(current), b = video.getBoundingClientRect();
+  const px = (e.clientX - b.left - r.x) / r.k, py = (e.clientY - b.top - r.y) / r.k;
+  const hits = [...current.vehicles, ...current.suspects].filter(v =>
+    v.box && px >= v.box[0] && px <= v.box[2] && py >= v.box[1] && py <= v.box[3]);
+  if (!hits.length) { if (selected != null) select(selected); return; }  // click beside: close
+  hits.sort((a, b) => (a.box[2] - a.box[0]) * (a.box[3] - a.box[1]) - (b.box[2] - b.box[0]) * (b.box[3] - b.box[1]));
+  selected = null; select(hits[0].id);  // smallest box under the pointer
+});
+
+function drawOverlay(info) {  // yellow frame around the selected vehicle, roof band dashed
+  const c = $("ov"), dpr = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if (c.width !== W * dpr || c.height !== H * dpr) { c.width = W * dpr; c.height = H * dpr; }
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const d = selected != null && info.details ? info.details[selected] : null;
+  if (!d || !info.size) return;
+  const r = imageRect(info), R = b => [r.x + b[0] * r.k, r.y + b[1] * r.k, (b[2] - b[0]) * r.k, (b[3] - b[1]) * r.k];
+  g.lineWidth = 3; g.strokeStyle = "#ffe14d"; g.strokeRect(...R(d.box));
+  if (d.roof_band) { g.setLineDash([5, 4]); g.lineWidth = 1.5; g.strokeRect(...R(d.roof_band)); g.setLineDash([]); }
+  const [x, y] = R(d.box);
+  g.font = "bold 12px ui-monospace,Menlo,monospace"; g.fillStyle = "#ffe14d";
+  g.fillText(`#${d.id}`, x + 3, Math.max(12, y - 4));
+}
+
+function drawCrop() {  // the selected vehicle, zoomed, from the frame on screen
+  const d = selected != null && current && current.details ? current.details[selected] : null;
+  const c = $("crop");
+  if (!d || $("dWrap").hidden || !video.naturalWidth || !current.size) return;
+  const dpr = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if (c.width !== W * dpr || c.height !== H * dpr) { c.width = W * dpr; c.height = H * dpr; }
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const s = video.naturalWidth / current.size[0];
+  let [x0, y0, x1, y1] = d.box;
+  if (d.roof_band) y0 = Math.min(y0, d.roof_band[1]);
+  if (d.lightbar) y0 = Math.min(y0, d.lightbar[1]);
+  const pad = 0.15 * Math.max(x1 - x0, y1 - y0);
+  x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad);
+  x1 = Math.min(current.size[0], x1 + pad); y1 = Math.min(current.size[1], y1 + pad);
+  const k = Math.min(W / (x1 - x0), H / (y1 - y0)), ox = (W - (x1 - x0) * k) / 2, oy = (H - (y1 - y0) * k) / 2;
+  g.imageSmoothingEnabled = true;
+  g.drawImage(video, x0 * s, y0 * s, (x1 - x0) * s, (y1 - y0) * s, ox, oy, (x1 - x0) * k, (y1 - y0) * k);
+  const R = b => [ox + (b[0] - x0) * k, oy + (b[1] - y0) * k, (b[2] - b[0]) * k, (b[3] - b[1]) * k];
+  g.lineWidth = 2; g.strokeStyle = "#ffe14d"; g.strokeRect(...R(d.box));
+  if (d.roof_band) { g.setLineDash([5, 4]); g.lineWidth = 1.5; g.strokeRect(...R(d.roof_band)); g.setLineDash([]); }
+  if (d.lightbar) { g.lineWidth = 2; g.strokeStyle = "#3d9bff"; g.strokeRect(...R(d.lightbar)); }
+  g.font = "11px ui-monospace,Menlo,monospace";
+  g.fillStyle = "#ffe14d"; g.fillText("roof band", 4, H - 18);
+  g.fillStyle = "#3d9bff"; g.fillText(d.lightbar ? `lightbar_box_2d (${d.lightbar_src})` : "no lightbar box", 4, H - 5);
+}
+
+const ok = b => b ? `<span class="ok">✓</span>` : `<span class="bad">✗</span>`;
+function checks(v, title, note) {
+  if (!v) return "";
+  return `<div class="stage"><div class="t">${ok(v.flashing)} ${title} <i>${note || ""}</i></div>
+    <div class="chk">${v.checks.map(c => `${ok(c.ok)}<span class="n">${c.name}</span><b>${c.value ?? "-"}${c.unit ? " " + c.unit : ""}</b><span class="lim">${esc(c.limit)}</span>`).join("")}</div>
+    <div class="mut" style="font-size:11px">${esc(v.pattern)}</div></div>`;
+}
+function renderDetail(info) {
+  const wrap = $("dWrap");
+  if (selected == null) { wrap.hidden = true; return; }
+  let d = info.details ? info.details[selected] : null, stale = false;
+  if (d) lastDetail = {d, frame: info.frame}; else if (lastDetail) { d = lastDetail.d; stale = true; }
+  wrap.hidden = false;
+  $("dTitle").textContent = `vehicle #${selected}` + (d && d.alerting && !stale ? `  ·  confidence ${d.confidence.toFixed(2)}` : "");
+  if (!d) { $("detail").innerHTML = `<div class="mut">no details for track ${selected} in this frame</div>`; return; }
+  const cl = d.clip, lm = d.lightbar_model;
+  const pbar = cl && cl.p != null ? `<div class="pbar"><i style="width:${cl.p * 100}%"></i>
+      <b style="left:${cl.low * 100}%"></b><b style="left:${cl.high * 100}%"></b></div>
+      <div class="mut" style="font-size:11px">0 ─ low ${cl.low} ─ high ${cl.high} ─ 1</div>` : "";
+  const html = `
+    ${stale ? `<div class="warn">not alerting or suspected now; last seen in frame ${lastDetail.frame}</div>` : ""}
+    <div class="verdict ${d.alerting && !stale ? "yes" : "no"}">${d.alerting && !stale ? "<b>ALERT</b>" : "no alert"} · ${esc(d.rule)}
+      ${d.formula ? `<br><span class="mut">confidence = ${esc(d.formula)}</span>` : ""}</div>
+    <div class="stage"><div class="t">${ok(true)} YOLO11 vehicle detector + tracker <i>(${esc(info.devices.split("  ")[0] || "")})</i></div>
+      <span class="mut">track #${d.id} · box [${d.box.join(", ")}]</span></div>
+    ${checks(d.blue, "blue lights flash in the roof band", "blue only (EU emergency colour)")}
+    ${checks(d.bright, "whole-box brightness flickers", d.blue_seen ? "with blue seen in the box" : "no blue seen in the box")}
+    ${checks(d.red, "red + blue lights flash", "counts only when CLIP is sure (p ≥ high)")}
+    ${cl ? `<div class="stage"><div class="t">${ok(cl.tier === "high")} CLIP: "is it an emergency vehicle?" <i>${cl.tier ? cl.tier : "not judged yet"}</i></div>
+      ${cl.p != null ? `p = <b>${cl.p.toFixed(2)}</b>` : `<span class="mut">no CLIP read yet (box too small or not suspect yet)</span>`}
+      <span class="mut">${cl.zero_shot != null ? ` · zero-shot ${cl.zero_shot.toFixed(2)}` : ""}${cl.probe != null ? ` · trained probe ${cl.probe.toFixed(2)}` : ""} · ${cl.reads} read${cl.reads === 1 ? "" : "s"}${cl.min_reads_high > 1 ? ` (≥ ${cl.min_reads_high} for high)` : ""}</span>
+      ${pbar}</div>` : ""}
+    ${lm ? `<div class="stage"><div class="t">${ok(lm.found)} lightbar model <i>${lm.vouches ? "vouches" : ""}</i></div>
+      <span class="mut">${lm.found ? `found, score ${lm.score.toFixed(2)}` : "looked, found none"} · ${lm.checks - lm.misses}/${lm.checks} looks found one · answer ${lm.age_frames} frames old
+      · vouches at score ≥ ${lm.min_score} and ≥ ${lm.min_hits} hits</span></div>` : ""}
+    <div class="stage"><div class="t">${d.siren ? ok(true) + " siren heard (audio)" : '<span class="mut">·</span> no siren heard'}</div>
+      <span class="mut">${d.siren ? "fewer flash cycles needed, small confidence bonus" : "audio only lowers the bar; it never alerts by itself"}</span></div>`;
+  set($("detail"), "innerHTML", html);
+  set($("sparkOf"), "textContent", d.series_of || "blue");
+  drawSpark(d.series);
+  drawCrop();
+}
+function drawSpark(sr) {
+  const c = $("spark"), dpr = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if (c.width !== W * dpr || c.height !== H * dpr) { c.width = W * dpr; c.height = H * dpr; }
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  if (!sr || !sr.roof || sr.roof.length < 2) { g.fillStyle = "#8b9096"; g.font = "11px monospace"; g.fillText("no light history yet", 6, 16); return; }
+  const lines = [[sr.bright, "#ffa53a"], [sr.left, "#3d9bff"], [sr.right, "#ff5ad2"], [sr.roof, "#ffffff"]];
+  const n = Math.max(...lines.map(l => (l[0] || []).length));
+  // each series on its own scale: the shape (rhythm) matters, not the absolute level
+  for (const [s, col] of lines) {
+    if (!s || s.length < 2) continue;
+    const lo = Math.min(...s), hi = Math.max(...s), span = hi - lo || 1;
+    g.strokeStyle = col; g.lineWidth = col === "#ffffff" ? 2 : 1.2; g.beginPath();
+    s.forEach((v, i) => { const x = (i + n - s.length) / (n - 1) * (W - 8) + 4, y = H - 6 - (v - lo) / span * (H - 12);
+      i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.stroke();
+  }
+}
+init();
+</script>
+</body>
+</html>

@@ -3,6 +3,11 @@
     python -m src.runners.dls clips/input.mp4 --out out/ [--print] [--tracker ours|gvatrack] [--watermark]
     python -m src.runners.dls clips/input.mp4 --devices split            # default: see below
     python -m src.runners.dls clips/input.mp4 --detect-device NPU --clip-device GPU
+    python -m src.runners.dls clips/input.mp4 --realtime --live 127.0.0.1:9000   # for src/ui/server.py
+
+--realtime paces the pipeline at the clip's own frame rate, like a live dashcam feed (the callback
+waits for each frame's time); --live streams every annotated frame + its info to the web UI
+(src/ui/server.py).
 
 Work is split across the Intel laptop's devices (each stage can be overridden):
 
@@ -63,7 +68,8 @@ def build_pipeline(video: Path, out_dir: Path, config: Path, fps: float,
                    decode: str = "auto", clip_device: str | None = None, siren_device: str | None = None,
                    encoder: str = "vah264enc", nireq: int = 0, preproc: str = "",
                    queues: bool = True, extra_overrides: dict | None = None,
-                   callback: bool = True, lightbar_device: str | None = None) -> str:
+                   callback: bool = True, lightbar_device: str | None = None,
+                   realtime: bool = False, live: str = "") -> str:
     """tracker="ours": our Kalman tracker in the callback (gvadetect must run every frame,
     since the callback can't tell skipped frames from frames without vehicles).
     tracker="gvatrack": Intel's tracker, honours detector.inference_interval.
@@ -73,7 +79,10 @@ def build_pipeline(video: Path, out_dir: Path, config: Path, fps: float,
     so the iGPU decodes / detects the next frames while the CPU runs the callback.
     encoder="none": no output video (fakesink), to measure what encoding costs.
     callback=False: no Python callback (no JSONL), to measure decode + detection alone.
-    extra_overrides: {"section.key": value} applied to config.yaml inside the callback."""
+    extra_overrides: {"section.key": value} applied to config.yaml inside the callback.
+    realtime: the callback handles frame N at N / fps seconds after the first one, so the run behaves
+    like a live camera; otherwise as fast as the hardware allows.
+    live: "host:port" of the web UI's feed (src/ui/server.py); the callback streams frames there."""
     cfg = load_config(config)
     d = cfg.detector
     interval = 1 if tracker == "ours" else d.inference_interval
@@ -83,7 +92,8 @@ def build_pipeline(video: Path, out_dir: Path, config: Path, fps: float,
                                     ("detector.device", device)) if v}  # detector: only shown on the video
     overrides.update(extra_overrides or {})
     kwarg = json.dumps({"config": str(config), "jsonl": str(out_dir / f"{video.stem}.jsonl"), "fps": fps,
-                        "video": str(video), "tracker": tracker, "overrides": overrides})
+                        "video": str(video), "tracker": tracker, "overrides": overrides, "live": live,
+                        "realtime": realtime})
     detect = (f"gvadetect model={d.model_xml} device={device or d.device} inference-interval={interval} "
               f"threshold={d.conf_threshold}")
     if nireq > 0:
@@ -143,6 +153,10 @@ def main(argv: list[str] | None = None) -> int:
                    help="no queues between stages (all in one thread; for comparing FPS)")
     p.add_argument("--no-callback", action="store_true",
                    help="no Python callback: decode + detection only (timing ceiling, no JSONL)")
+    p.add_argument("--realtime", action="store_true",
+                   help="process at the clip's own frame rate (like a live camera) instead of as fast as possible")
+    p.add_argument("--live", default="", metavar="HOST:PORT",
+                   help="stream annotated frames + info to the web UI (python -m src.ui.server)")
     p.add_argument("--set", action="append", default=[], metavar="SECTION.KEY=VALUE",
                    help="override config.yaml in the callback, e.g. classifier.parallel_passes=false")
     a = p.parse_args(argv)
@@ -165,13 +179,19 @@ def main(argv: list[str] | None = None) -> int:
     a.out.mkdir(parents=True, exist_ok=True)
     pipeline = build_pipeline(a.video, a.out, a.config, fps, a.tracker, a.watermark, det,
                               decode, clip, siren, enc, a.nireq, a.preproc, not a.no_queue,
-                              extra, not a.no_callback, lightbar_device=lightbar)
+                              extra, not a.no_callback, lightbar_device=lightbar,
+                              realtime=a.realtime, live=a.live)
     print(f"devices: decode={decode} yolo={det or 'config'} clip={clip or 'config'} lightbar={lightbar or 'config'} "
           f"siren={siren or 'config'} encode={enc}", flush=True)
     if a.print:
         print(f"gst-launch-1.0 -e {pipeline}")
         return 0
-    return subprocess.call(["gst-launch-1.0", "-e", *shlex.split(pipeline)])
+    proc = subprocess.Popen(["gst-launch-1.0", "-e", *shlex.split(pipeline)])
+    while True:
+        try:
+            return proc.wait()
+        except KeyboardInterrupt:  # gst-launch -e got the same Ctrl+C: wait while it sends EOS, so the
+            continue               # MP4 is finalised and the callback closes (flushes) the JSONL
 
 
 if __name__ == "__main__":

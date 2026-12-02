@@ -15,7 +15,11 @@ git pull --ff-only || { echo "git pull failed: commit or stash local changes fir
 git log --oneline -1
 
 OUT="out/test_$(date +%Y%m%d_%H%M%S)"
-./run_one.sh "$CLIP" --out "$OUT" "${extra[@]}" || exit 1
+# Siren from audio (YAMNet) on, and siren heard + CLIP 'high' raises the alert even before
+# the flashing is confirmed (siren.clip_high_alert); red lamps judged on redness.
+./run_one.sh "$CLIP" --out "$OUT" \
+  --set siren.enabled=true --set audio.enabled=true --set siren.clip_high_alert=true \
+  --set flash.red_chroma_contrast_min=40 "${extra[@]}" || exit 1
 
 name="$(basename "${CLIP%.mp4}")"
 echo

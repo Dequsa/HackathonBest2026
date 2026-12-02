@@ -53,6 +53,17 @@ fi
 cpu="$(grep -m1 'model name' /proc/cpuinfo 2>/dev/null | cut -d: -f2- | sed 's/^ //')"
 [[ -n "$cpu" ]] && info "CPU: $cpu"
 grep -qi intel /proc/cpuinfo 2>/dev/null && ok "Intel CPU" || warn "not an Intel CPU: GPU/NPU stages will not work"
+if command -v powerprofilesctl >/dev/null; then
+  prof="$(powerprofilesctl get 2>/dev/null)"
+  if [[ "$prof" == "performance" ]]; then
+    ok "power profile performance"
+  else
+    warn "power profile '$prof': ~2x lower FPS than 'performance' on this laptop"
+    if ask "Switch to performance now (powerprofilesctl set performance)?"; then
+      powerprofilesctl set performance && ok "power profile performance"
+    fi
+  fi
+fi
 free_gb=$(df -Pk "$REPO" | awk 'NR==2 {printf "%d", $4/1024/1024}')
 (( free_gb >= 15 )) && ok "free disk ${free_gb} GB" || warn "free disk ${free_gb} GB (image ~10 GB, keep 15+ GB)"
 

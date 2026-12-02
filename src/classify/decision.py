@@ -109,6 +109,7 @@ class EmergencyDecider:
         """`siren`: heard on the audio track this frame; lowers the bar for flashing vehicles."""
         max_missed = self.cfg.tracker.max_missed_frames
         scene = scene_brightness(frame)  # once per frame, shared by both passes
+        shared: dict = {}  # roof crops and bright masks, identical for both passes
         red_future = None
         red_by_id: dict[int, VehicleResult] = {}
         if self.red_state is not None:
@@ -117,11 +118,12 @@ class EmergencyDecider:
             red_args = (frame, boxes, track_ids, self.red_state, self.fps, self.red_cfg)
             if self._pool is not None:  # red pass on a second thread: own state, OpenCV releases the GIL
                 red_future = self._pool.submit(analyze_frame, *red_args, siren=siren, skip_ids=skip,
-                                               scene_bright=scene)
+                                               scene_bright=scene, shared=shared)
             else:
-                red_future = _Done(analyze_frame(*red_args, siren=siren, skip_ids=skip, scene_bright=scene))
+                red_future = _Done(analyze_frame(*red_args, siren=siren, skip_ids=skip, scene_bright=scene,
+                                                 shared=shared))
         blue = analyze_frame(frame, boxes, track_ids, self.blue_state, self.fps, self.blue_cfg, siren=siren,
-                             scene_bright=scene)
+                             scene_bright=scene, shared=shared)
         prune(self.blue_state, max_missed)
         if red_future is not None:
             red = red_future.result()

@@ -36,6 +36,11 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Laptop power mode: "performance" roughly doubled FPS on the Intel laptop (17 -> 35) with the
+# same results; the Python callback runs on one core and suffers most from power saving.
+if command -v powerprofilesctl >/dev/null && [[ "$(powerprofilesctl get 2>/dev/null)" != "performance" ]]; then
+  powerprofilesctl set performance 2>/dev/null && echo "== power profile set to performance"     || echo "== power profile is $(powerprofilesctl get); run: powerprofilesctl set performance"
+fi
 command -v docker >/dev/null || { echo "docker not found: install Docker first" >&2; exit 1; }
 
 # All clips by default; the long "Alarmowo ..." compilation last.

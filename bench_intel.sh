@@ -23,6 +23,11 @@ while [[ $# -gt 0 ]]; do
 done
 [[ ${#clips[@]} -gt 0 ]] || clips=(clips/pos_uk_police_night.mp4 clips/pos_uk_catford_police.mp4 clips/pos_pl_koszalin_ambulance.mp4)
 
+# Laptop power mode: "performance" roughly doubled FPS on the Intel laptop (17 -> 35) with the
+# same results; the Python callback runs on one core and suffers most from power saving.
+if command -v powerprofilesctl >/dev/null && [[ "$(powerprofilesctl get 2>/dev/null)" != "performance" ]]; then
+  powerprofilesctl set performance 2>/dev/null && echo "== power profile set to performance"     || echo "== power profile is $(powerprofilesctl get); run: powerprofilesctl set performance"
+fi
 flags=()
 [[ -s .intel_devices ]] && read -r -a flags < <(grep -v '^#' .intel_devices | head -1)
 [[ ${#flags[@]} -gt 0 ]] || flags=(--devices split)

@@ -90,8 +90,11 @@ def _new_history(fps: float, cfg: FlashConfig) -> TrackHistory:
 
 
 def _box_masks(frame: np.ndarray, box: Box, others: Sequence[Box],
-               cfg: FlashConfig) -> tuple[np.ndarray, np.ndarray] | None:
-    """Bright (any colour) and blue coverage over the whole vehicle box, shrunk to box_size."""
+               cfg: FlashConfig, shared: dict | None = None,
+               key: object = None) -> tuple[np.ndarray, np.ndarray] | None:
+    """Bright (any colour) and blue coverage over the whole vehicle box, shrunk to box_size.
+    shared/key: the bright mask doesn't depend on the colour pass, so the second pass over
+    the same frame reuses the first one's (same frame, box and neighbours -> same mask)."""
     h, w = frame.shape[:2]
     # Lights sit in the upper part of a vehicle; lower down (doors, wheels, bumper) it is
     # mostly other vehicles' lights reflected in the paint.
@@ -100,15 +103,21 @@ def _box_masks(frame: np.ndarray, box: Box, others: Sequence[Box],
     if x1 - x0 < 2 or y1 - y0 < 2:
         return None
     crop, region = frame[y0:y1, x0:x1], (x0, y0, x1, y1)
-    out = []
-    for mask in (bright_mask(crop, cfg), emergency_color_mask(crop, cfg)):
+
+    def shrink(mask: np.ndarray) -> np.ndarray:
         blank_ignored(mask, region, frame.shape, cfg.ignore_regions)
         if cfg.exclusive_ownership:
             blank_other_vehicles(mask, region, box, others,
                                  cfg.roof_band_frac if cfg.ownership_by_depth else 0.0,
                                  cfg.roof_extend_up_frac if cfg.ownership_by_depth else 0.0)
-        out.append(cv2.resize(mask, cfg.box_size, interpolation=cv2.INTER_AREA))
-    return out[0], out[1]
+        return cv2.resize(mask, cfg.box_size, interpolation=cv2.INTER_AREA)
+
+    bright = shared.get(("bright", key)) if shared is not None else None
+    if bright is None:
+        bright = shrink(bright_mask(crop, cfg))
+        if shared is not None:
+            shared[("bright", key)] = bright
+    return bright, shrink(emergency_color_mask(crop, cfg))
 
 
 def _coverage(mask: np.ndarray) -> float:
@@ -126,6 +135,7 @@ def analyze_frame(
     siren: bool = False,
     skip_ids: frozenset[int] | set[int] = frozenset(),
     scene_bright: float | None = None,
+    shared: dict | None = None,
 ) -> FrameResult:
     """`siren`: a siren is heard on the audio track right now. It lowers the bar for
     vehicles that already flash (fewer cycles, red allowed, confidence bonus) but never
@@ -150,7 +160,12 @@ def analyze_frame(
         state.tracks[tid] = hist
         hist.last_frame = idx
 
-        roi = extract_roi(frame, band, cfg)
+        # The roof crop is the same for every colour pass over this frame: share it
+        roi = shared.get(("roi", tid, band)) if shared is not None else None
+        if roi is None:
+            roi = extract_roi(frame, band, cfg)
+            if shared is not None:
+                shared[("roi", tid, band)] = roi
         # Test colours at full resolution, then shrink the mask: shrinking the image
         # first averages a thin (2-3 px) light bar with the roof and hides it.
         x0, y0, x1, y1 = band
@@ -183,7 +198,7 @@ def analyze_frame(
         # Colour-blind check over the whole box, for lights blown out to white.
         bright_verdict, blue_seen = None, False
         if bright_on:
-            masks = _box_masks(frame, box, others, cfg)
+            masks = _box_masks(frame, box, others, cfg, shared, (tid, tuple(box)))
             if masks is not None:
                 bright, blue = masks
                 bh = bright.shape[1] // 2

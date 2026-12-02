@@ -20,6 +20,8 @@ models/*
 !models/yolo11n_openvino_model/
 # CLIP image encoder with INT8 weights (88 MB, under GitHub's 100 MB limit) + prompt embeddings
 !models/clip_b32/
+# trained CLIP probe (3 KB, CLIP_trained branch): 2nd opinion for side-by-side alerts
+!models/clip_probe.npz
 # Lightbar detector on vehicle crops (YOLO11n trained on our clips, INT8, 3 MB)
 !models/lightbar_int8_openvino_model/
 /out*/

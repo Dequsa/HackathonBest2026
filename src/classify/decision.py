@@ -108,6 +108,7 @@ class EmergencyDecider:
         self.red_state = FlashState() if self.cc.red_for_emergency else None
         self.p: dict[int, float] = {}
         self.reads: dict[int, int] = {}  # CLIP reads per track
+        self.p_probe: dict[int, float] = {}  # trained-probe p per track (classifier.neighbour_probe)
         self.last_cls: dict[int, int] = {}
         self.frame_idx = 0
         # Blue and red passes are independent (own FlashState each): run them side by side.
@@ -173,7 +174,7 @@ class EmergencyDecider:
         reported = own
 
         live = set(self.blue_state.tracks)
-        for cache in (self.p, self.reads, self.spill_frame, self.last_cls):
+        for cache in (self.p, self.p_probe, self.reads, self.spill_frame, self.last_cls):
             for tid in [t for t in cache if t not in live]:
                 del cache[tid]
         self.frame_idx += 1
@@ -192,7 +193,31 @@ class EmergencyDecider:
         reported = self._drop_borrowed_lightbars(reported)
         reported = self._drop_reflections(reported, tracks)
         reported = self._suppress_next_to_dominant(reported)
-        return self._drop_spill_from_unseen_source(frame, reported, boxes)
+        reported = self._drop_spill_from_unseen_source(frame, reported, boxes)
+        reported = self._probe_neighbours(reported)
+        if self.cc.probe_veto > 0:  # trained probe vetoes vehicles it is sure are not emergency
+            reported = [v for v in reported
+                        if self.p_probe.get(v.track_id) is None or self.p_probe[v.track_id] >= self.cc.probe_veto]
+        return reported
+
+    def _probe_neighbours(self, reported: list[VehicleResult]) -> list[VehicleResult]:
+        """Second opinion for alerts that sit side by side (classifier.neighbour_probe): the
+        trained probe tells the emergency vehicle from the car next to it better than the
+        prompts. An alert touching another one loses its box when the probe rates it below
+        neighbour_probe_max and below that neighbour. The frame keeps its alert (the neighbour
+        stays), so time-to-alert and frames without any alert don't change."""
+        if not self.cc.neighbour_probe or len(reported) < 2:
+            return reported
+        pp = {v.track_id: self.p_probe.get(v.track_id) for v in reported}
+        drop = set()
+        for a in reported:
+            pa = pp[a.track_id]
+            if pa is None or pa >= self.cc.neighbour_probe_max:
+                continue
+            if any(b is not a and pp[b.track_id] is not None and pp[b.track_id] > pa
+                   and (self.cc.neighbour_probe_any or self._touching(a.box, b.box)) for b in reported):
+                drop.add(a.track_id)
+        return [v for v in reported if v.track_id not in drop]
 
     def _touching(self, a: Box, b: Box) -> bool:
         """Boxes overlap or lie within dominant_gap x the wider box's width."""
@@ -400,7 +425,7 @@ class EmergencyDecider:
             if not self.clf.ready(job):
                 return  # still running: don't queue more, look again next frame
             self._job = None
-            self._store(tids, self.clf.collect(job))
+            self._store(tids, self.clf.collect(job), getattr(self.clf, "last_probe", None))
         if not todo:
             return
         for v in todo:
@@ -408,9 +433,15 @@ class EmergencyDecider:
         if use_async:
             self._job = ([v.track_id for v in todo], self.clf.submit(frame, [v.box for v in todo]))
         else:
-            self._store([v.track_id for v in todo], self.clf(frame, [v.box for v in todo]))
+            ps = self.clf(frame, [v.box for v in todo])
+            self._store([v.track_id for v in todo], ps, getattr(self.clf, "last_probe", None))
 
-    def _store(self, tids: list[int], ps: list[float | None]) -> None:
+    def _store(self, tids: list[int], ps: list[float | None],
+               probe: list[float | None] | None = None) -> None:
+        for tid, q in zip(tids, probe or []):  # probe p, smoothed like p (neighbour_probe)
+            if q is not None:
+                old = self.p_probe.get(tid)
+                self.p_probe[tid] = q if old is None else self.cc.ema * q + (1 - self.cc.ema) * old
         for tid, p in zip(tids, ps):
             if p is None:
                 continue
@@ -421,6 +452,10 @@ class EmergencyDecider:
     def p_emergency(self, track_id: int) -> float | None:
         """Smoothed CLIP score of the track, or None if not classified yet."""
         p = self.p.get(track_id)
+        q = self.p_probe.get(track_id)
+        if p is not None and q is not None and self.cc.probe_blend > 0:
+            # trained probe mixed into the zero-shot score (classifier.probe_blend = its weight)
+            p = (1 - self.cc.probe_blend) * p + self.cc.probe_blend * q
         if p is not None and self.cc.min_reads_high > 1 and self.reads.get(track_id, 0) < self.cc.min_reads_high:
             p = min(p, self.cc.high - 1e-3)  # one read is not enough for 'high' (one-off spikes)
         return p

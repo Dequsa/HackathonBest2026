@@ -13,3 +13,4 @@ models/*
 !models/clip_b32
 !models/yamnet
 !models/lightbar_int8_openvino_model
+!models/clip_probe.npz

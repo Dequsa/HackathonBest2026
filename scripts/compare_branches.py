@@ -47,12 +47,15 @@ def find_clips(names: list[str]) -> list[Path]:
     return out
 
 
-def run_side(repo: Path, clip: Path, out: Path) -> bool:
+def run_side(repo: Path, clip: Path, out: Path, config: str | None = None) -> bool:
     out.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     log = out / f"{clip.stem}.log"
     with open(log, "w", encoding="utf-8") as f:
-        rc = subprocess.call(["uv", "run", "python", "main.py", str(clip), "--out", str(out.resolve())],
+        cmd = ["uv", "run", "python", "main.py", str(clip), "--out", str(out.resolve())]
+        if config:
+            cmd += ["--config", config]
+        rc = subprocess.call(cmd,
                              cwd=repo, stdout=f, stderr=subprocess.STDOUT, env=env)
     return rc == 0
 
@@ -67,7 +70,10 @@ def iou(a: list[int], b: list[int]) -> float:
 
 
 def metrics(jsonl: Path, fps: float) -> dict:
-    recs = [json.loads(l) for l in jsonl.read_text(encoding="utf-8").splitlines() if l.strip()]
+    return metrics_of([json.loads(l) for l in jsonl.read_text(encoding="utf-8").splitlines() if l.strip()], fps)
+
+
+def metrics_of(recs: list[dict], fps: float) -> dict:
     n = len(recs)
     alert = [r["emergency_active"] for r in recs]
     first = next((i for i, a in enumerate(alert) if a), None)
@@ -122,9 +128,14 @@ def main() -> int:
     p.add_argument("--set", choices=("problem",), help="problem = the 11 agreed test clips")
     p.add_argument("--out", type=Path, default=ROOT / "out" / "compare")
     p.add_argument("--no-run", action="store_true", help="only compare results already in --out")
+    p.add_argument("--b-config", help="config file for B, relative to B's checkout (e.g. configs/agree_v2.yaml)")
+    p.add_argument("--a-from", type=Path, help="reuse A's outputs from this folder instead of running A")
+    p.add_argument("--neg", action="store_true", help="also the 7 neg_* clips")
     a = p.parse_args()
 
-    clips = find_clips((PROBLEM if a.set == "problem" else []) + a.clips)
+    neg = ["neg_A Motorway", "neg_BMW", "neg_Impatience", "neg_SUV", "neg_uk_rain", "neg_uk_red_light",
+           "neg_uk_road_rage"] if a.neg else []
+    clips = find_clips((PROBLEM if a.set == "problem" else []) + a.clips + neg)
     if not clips:
         print("no clips: use --set problem or --clips NAME ...")
         return 1
@@ -132,8 +143,16 @@ def main() -> int:
     if not a.no_run:
         for i, clip in enumerate(clips, 1):
             for side, repo in sides.items():
+                if side == "a" and a.a_from:
+                    import shutil
+                    (a.out / "a").mkdir(parents=True, exist_ok=True)
+                    for ext in (".jsonl", "_annotated.mp4"):
+                        src = a.a_from / f"{clip.stem}{ext}"
+                        if src.exists():
+                            shutil.copy2(src, a.out / "a" / src.name)
+                    continue
                 print(f"[{i}/{len(clips)}] {side}: {clip.stem}", flush=True)
-                if not run_side(repo, clip, a.out / side):
+                if not run_side(repo, clip, a.out / side, a.b_config if side == "b" else None):
                     print(f"   !! {side} failed, see {a.out / side / (clip.stem + '.log')}")
 
     import cv2

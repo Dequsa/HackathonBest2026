@@ -152,6 +152,11 @@ class ClassifierConfig:
     async_clip: bool = False  # run CLIP without waiting; results used from the next frame on
     red_skip_low: bool = False  # skip the red pass for vehicles CLIP already rated 'low'
     parallel_passes: bool = False  # blue and red flash passes on two threads (same results)
+    neighbour_probe: str = ""  # trained probe (.npz) as 2nd opinion for side-by-side alerts ("" = off)
+    neighbour_probe_max: float = 0.5  # drop a side-by-side alert the probe rates below this and below its neighbour
+    neighbour_probe_any: bool = False  # compare with every other alert in the frame, not only touching ones
+    probe_veto: float = 0.0   # drop any alert whose trained-probe p is below this (0 = off; needs neighbour_probe file)
+    probe_blend: float = 0.0  # p_emergency = (1-w) zero-shot + w probe (0 = off; needs neighbour_probe file)
     ema: float = 0.5  # weight of the newest p in the per-track running average
     suspect_swing_frac: float = 0.5  # classify a track once its light swing >= this * flash.min_swing
     show_scores: bool = True  # draw p_emergency next to classified vehicles

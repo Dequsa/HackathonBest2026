@@ -70,6 +70,21 @@ class EmergencyClassifier:
         self.model = ov.Core().compile_model(str(d / "image_encoder.xml"), cfg.device)
         self._reqs: list[ov.InferRequest] = []  # request pool for submit()
         self._busy: set[ov.InferRequest] = set()
+        # Optional trained probe (CLIP_trained branch, scripts/probe_train.py) on the same embedding:
+        # p = sigmoid(w . e/|e| + b). Not used for the alert itself, only as a second opinion when
+        # two alerts sit side by side (classifier.neighbour_probe). Free: no extra inference.
+        self.probe: tuple[np.ndarray, float] | None = None
+        if cfg.neighbour_probe:
+            z = np.load(cfg.neighbour_probe)
+            self.probe = (z["w"].astype(np.float32), float(z["b"]))
+        self.last_probe: list[float | None] = []  # probe p for the boxes of the last call / collect
+
+    def _probe_p(self, emb: np.ndarray) -> float | None:
+        if self.probe is None:
+            return None
+        w, b = self.probe
+        e = emb / np.linalg.norm(emb, axis=1, keepdims=True)
+        return float((1.0 / (1.0 + np.exp(-(e @ w + b))))[0])
 
     def embed(self, frame: np.ndarray, box: Box) -> np.ndarray:
         crop = square_crop(frame, box, self.cfg.crop_pad)
@@ -99,23 +114,30 @@ class EmergencyClassifier:
 
     def collect(self, job: list) -> list[float | None]:
         out: list[float | None] = []
+        self.last_probe = []
         for r in job:
             if r is None:
                 out.append(None)
+                self.last_probe.append(None)
                 continue
             r.wait()
             emb = r.get_output_tensor(0).data.copy()
             self._busy.discard(r)
+            self.last_probe.append(self._probe_p(emb))
             p = emergency_probability(emb, self.text, self.is_emergency, self.logit_scale)
             out.append(float(p[0]))
         return out
 
     def __call__(self, frame: np.ndarray, boxes: list[Box]) -> list[float | None]:
         out: list[float | None] = []
+        self.last_probe = []
         for b in boxes:
             if min(b[2] - b[0], b[3] - b[1]) < self.cfg.min_box_px:
                 out.append(None)
+                self.last_probe.append(None)
                 continue
-            p = emergency_probability(self.embed(frame, b), self.text, self.is_emergency, self.logit_scale)
+            emb = self.embed(frame, b)
+            p = emergency_probability(emb, self.text, self.is_emergency, self.logit_scale)
             out.append(float(p[0]))
+            self.last_probe.append(self._probe_p(emb))
         return out
